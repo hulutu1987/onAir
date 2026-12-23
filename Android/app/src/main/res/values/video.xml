@@ -1,0 +1,5 @@
+<resources>
+    <string name="video_caption">Video · %1$s</string>
+    <string name="video_playing">Now playing · %1$s</string>
+    <string name="video_loading">Loading video · %1$s</string>
+</resources>

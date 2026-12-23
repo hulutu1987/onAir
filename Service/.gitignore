@@ -1,0 +1,11 @@
+node_modules/
+data/
+*.sqlite*
+*.log
+.env*
+
+dist/
+.dev.vars*
+.wrangler/
+
+*.secrets.json

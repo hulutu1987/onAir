@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Review desk · onAir</title>
+<style nonce="__NONCE__">
+:root {
+  color-scheme: light;
+  --ink: #15171c;
+  --muted: #60656e;
+  --line: #dcdedc;
+  --red: #be2921;
+  --blue: #195ab9;
+  --paper: #f7f7f5;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body, h1, h2, h3, p { margin: 0 }
+body { padding-bottom: max(env(safe-area-inset-bottom), 1.5rem) }
+button, input { font: inherit; color: inherit }
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  padding: .6rem 1rem; min-height: 44px; border: 1px solid transparent; border-radius: .55rem;
+  font-size: .94rem; font-weight: 650; background: var(--ink); color: white;
+  cursor: pointer; touch-action: manipulation;
+}
+button:hover:not(:disabled) { filter: brightness(1.2) }
+button:disabled { opacity: .5; cursor: default }
+button:active:not(:disabled) { transform: translateY(1px) }
+button.light { background: white; border-color: var(--line); color: var(--ink) }
+button.light:hover:not(:disabled) { border-color: currentColor }
+button.danger { background: var(--red) }
+button.approve { background: var(--blue) }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px }
+.trim { margin-inline: auto; width: min(62rem, 92%) }
+header { background: white; border-top: 4px solid #d53226; border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top) }
+header .trim, .tools, .actions, .entry, .brand { display: flex; align-items: center; gap: .8rem }
+header .trim, .tools, .entry { justify-content: space-between }
+header .trim { min-height: 72px }
+.brand { gap: .5rem; font-size: 1.65rem; font-weight: 900; letter-spacing: -.065em }
+.eyebrow, .stamp { font: 600 .75rem/1.5 var(--mono); letter-spacing: .075em; text-transform: uppercase }
+.eyebrow { color: var(--red); display: flex; align-items: center; gap: .55rem; margin-bottom: .5rem }
+.eyebrow::before { content: ""; width: 1.3rem; height: 2px; background: currentColor }
+.stamp, .note, time { color: var(--muted) }
+h1, h2 { font: 700 clamp(2rem, 5vw, 2.65rem)/1.12 Georgia, "Times New Roman", serif; letter-spacing: -.035em; text-wrap: balance }
+h3 { font-size: 1.15rem; line-height: 1.35; letter-spacing: -.015em }
+.note, time { font-size: .9rem; line-height: 1.55 }
+.card, dialog { background: white; border-radius: 1rem; border: 1px solid var(--line) }
+#login { max-width: 29rem; margin: clamp(2.5rem, 12vh, 9rem) auto 0; padding: clamp(1.3rem, 5vw, 2.35rem); box-shadow: 0 5px 24px #21242408 }
+#login h1 { margin-bottom: .8rem }
+#login label { display: block; font-size: .91rem; font-weight: 650; margin: 1.7rem 0 .4rem }
+#key { width: 100%; min-height: 48px; padding: .75rem; background: var(--paper); border: 1px solid #bcbfc3; border-radius: .5rem }
+#open { margin: 1rem 0; width: 100%; min-height: 48px }
+#open svg { margin-left: auto }
+#loginError, #actionError, #notice { margin-top: .8rem; overflow-wrap: anywhere }
+#loginError, #actionError, #notice.error { color: var(--red) }
+#loginError:empty, #actionError:empty, #notice:empty { display: none }
+#notice { color: var(--blue); font-weight: 550 }
+#desk { margin-top: clamp(2rem, 5vw, 3.5rem) }
+.tools { flex-wrap: wrap }
+.tools .note { margin-top: .55rem }
+nav { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: .6rem; margin: 1.6rem 0 1rem }
+nav button { justify-content: space-between; padding: .85rem 1rem; flex-wrap: wrap }
+nav button:not([aria-pressed=true]) { color: var(--muted); background: white; border-color: var(--line) }
+.count { font: 650 1rem var(--mono); color: var(--ink) }
+[aria-pressed=true] .count { color: white }
+#queue { overflow: hidden }
+.entry { padding: 1.3rem; gap: 1.5rem }
+.entry + .entry { border-top: 1px solid var(--line) }
+.entry > div { min-width: 0 }
+.entry > button { flex: none }
+.entry .note, .entry time, .entry .id { display: block; margin-top: .3rem }
+.copy, .id { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext }
+.id { font: .8rem/1.5 var(--mono); color: var(--muted) }
+.entry .copy { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden }
+.empty { text-align: center; padding: clamp(2rem, 8vw, 4.5rem) 1.2rem }
+.empty .note { margin-top: .4rem }
+.empty::before { content: "✓"; width: 2.6rem; height: 2.6rem; display: grid; place-items: center; border-radius: 50%; background: #e7f5ed; color: #256747; margin: 0 auto 1rem; font-weight: 700 }
+#privacy { margin-top: 1rem }
+dialog {
+  width: min(32rem, 94%); max-height: 90vh; max-height: 90dvh;
+  color: var(--ink); padding: clamp(1.1rem, 5vw, 1.75rem);
+  box-shadow: 0 16px 70px #080b1f33; overscroll-behavior: contain;
+}
+dialog::backdrop { background: #13171ec0 }
+body:has(dialog[open]) { overflow: hidden }
+dialog h2 { font-size: 1.9rem }
+#detail { margin: 1.25rem 0 }
+#detail > * + * { margin-top: .65rem }
+#detail .photo { width: 100%; max-height: 35vh; object-fit: contain; border-radius: .55rem; background: var(--paper) }
+#decision { margin-top: 1rem }
+.check { display: flex; gap: .7rem; align-items: flex-start; padding: .85rem; background: var(--paper); border-radius: .5rem; font-size: .93rem }
+.check input { flex-shrink: 0; width: 1.2rem; height: 1.2rem; margin: .15rem 0 0; accent-color: var(--blue) }
+.actions { justify-content: flex-end; flex-wrap: wrap; gap: .55rem; margin-top: 1.25rem }
+.actions button:first-child { margin-right: auto }
+@media (max-width: 700px) {
+  nav { grid-template-columns: repeat(2, minmax(0,1fr)) }
+  nav button { padding: .68rem; font-size: .88rem }
+  header .trim { min-height: 62px }
+  .tools h1 { font-size: 1.85rem }
+  .entry { padding: 1rem; gap: .7rem }
+  .entry button, .actions button { padding-inline: .7rem }
+  .tools { align-items: flex-start; gap: .5rem }
+}
+@media (max-width: 390px) {
+  .entry { flex-wrap: wrap }
+  .entry button { width: 100% }
+  .actions button { flex: 1; padding-inline: .55rem }
+  .brand { font-size: 1.45rem }
+}
+video { width:100%; max-height:45vh; background:#111; border-radius:12px }
+</style>
+</head>
+<body>
+<header>
+  <div class="trim">
+    <div class="brand">onAir</div>
+    <span class="stamp" id="stamp">Admin</span>
+    <button type="button" id="lock" class="light" hidden>Lock desk</button>
+  </div>
+</header>
+<main class="trim">
+  <section class="card" id="login" aria-labelledby="welcome">
+    <p class="eyebrow">Private access</p>
+    <h1 id="welcome">Community review</h1>
+    <p class="note">Check creator identities, review supervisor applications and respond to reports.</p>
+    <label for="key">Admin key</label>
+    <input id="key" type="password" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="512" placeholder="Paste your admin key" enterkeyhint="go" required>
+    <p id="loginError" class="note" role="alert"></p>
+    <button type="button" id="open">Open review desk
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+    </button>
+    <p class="note">The key stays in memory only. Switching tabs or apps locks the desk and clears private details.</p>
+  </section>
+  <section id="desk" hidden>
+    <p class="eyebrow">Community</p>
+    <div class="tools">
+      <div><h1>Review desk</h1><p class="note" id="updated"></p></div>
+      <button type="button" class="light" id="refresh">Refresh</button>
+    </div>
+    <p id="notice" role="status"></p>
+    <nav aria-label="Review queues" id="queues"></nav>
+    <section class="card" id="queue" aria-label="Pending items"></section>
+    <p class="note" id="privacy">Keep applicant details private. The desk locks after 5 minutes of inactivity or when you leave this page.</p>
+  </section>
+</main>
+<dialog id="review" aria-labelledby="heading">
+  <p class="eyebrow">Community review</p>
+  <h2 id="heading"></h2>
+  <div id="detail"></div>
+  <div id="decision"></div>
+  <p class="note" role="alert" id="actionError"></p>
+  <div id="actions" class="actions"></div>
+</dialog>
+<script nonce="__NONCE__">
+(() => {
+  'use strict'
+  const byId = id => document.getElementById(id)
+  const field = byId('key'), modal = byId('review'), detail = byId('detail')
+  const actions = byId('actions'), decision = byId('decision'), notice = byId('notice')
+  const labels = {videos:'Videos',profiles:'Creators', supervisors:'Supervisors', comments:'Comments', reports:'Stories', inbox:'Support'}
+  const empty = {videos:'No video submissions',profiles:'No creator applications', supervisors:'No supervisor applications',
+    comments:'No reported comments', reports:'No reported stories', inbox:'No support requests'}
+  const kinds = Object.keys(labels)
+  let active = 'profiles', lists, key = '', controller, timer, busy = false
+  function node(tag, text, cls) {
+    const el = document.createElement(tag)
+    if (cls) el.className = cls
+    if (text != null) el.textContent = String(text)
+    return el
+  }
+  function button(text, run, cls) {
+    const el = node('button', text, cls)
+    el.type = 'button'
+    el.addEventListener('click', run)
+    return el
+  }
+  function say(text = '', error = false) {
+    notice.textContent = text
+    notice.classList.toggle('error', error)
+  }
+  let clipURL
+  function close() {
+    if (clipURL) { detail.querySelector('video')?.pause(); URL.revokeObjectURL(clipURL); clipURL = null }
+    if (modal.open) modal.close()
+    for (const el of [detail, decision, actions, byId('actionError'), byId('heading')]) el.replaceChildren()
+  }
+  function setBusy(value) {
+    busy = value
+    byId('open').disabled = field.disabled = byId('refresh').disabled = value
+    byId('open').firstChild.textContent = value ? 'Checking…' : 'Open review desk'
+    byId('refresh').textContent = value ? 'Working…' : 'Refresh'
+    byId('queue').inert = byId('queues').inert = value
+    actions.inert = decision.inert = value
+  }
+  function lock(message = '') {
+    controller?.abort()
+    controller = lists = null
+    key = field.value = ''
+    active = 'profiles'
+    clearTimeout(timer)
+    close()
+    say()
+    setBusy(false)
+    byId('queue').replaceChildren()
+    byId('queues').replaceChildren()
+    byId('updated').textContent = ''
+    byId('desk').hidden = byId('lock').hidden = true
+    byId('login').hidden = byId('stamp').hidden = false
+    byId('loginError').textContent = message
+  }
+  function resetTimeout() {
+    clearTimeout(timer)
+    if (key || field.value) timer = setTimeout(() => lock('Desk locked after 5 minutes of inactivity.'), 300_000)
+  }
+  for (const event of ['pointerdown','keydown','input','scroll']) {
+    document.addEventListener(event, resetTimeout, { capture: true, passive: true })
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) lock()
+  })
+  window.addEventListener('pagehide', () => lock())
+  window.addEventListener('pageshow', e => { if (e.persisted) lock() })
+  byId('lock').onclick = () => lock()
+  modal.addEventListener('cancel', e => { e.preventDefault(); if (!busy) close() })
+
+  async function run(request, done, rejected) {
+    if (busy || !key || !controller || document.hidden) return
+    const session = controller
+    const call = new AbortController()
+    const abort = () => call.abort()
+    session.signal.addEventListener('abort', abort, {once:true})
+    const deadline = setTimeout(abort, 20_000)
+    setBusy(true)
+    try {
+      const response = await fetch('/manage/api', {
+        method: 'POST', cache:'no-store', credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
+        headers: { 'Content-Type':'application/json', Authorization:'Bearer ' + key },
+        body: JSON.stringify(request), signal:call.signal
+      })
+      if (session !== controller) return
+      if (response.status === 401 || response.status === 403) return lock('Access denied. Check your admin key.')
+      if (!response.ok) throw new Error(String(response.status))
+      const data = await response.json()
+      if (session !== controller || document.hidden) return
+      setBusy(false)
+      done(data)
+    } catch (error) {
+      if (session !== controller) return
+      setBusy(false)
+      const messages = {
+        400: 'Check the requested action and refresh the queue.',
+        404: 'This item is unavailable. Refresh the queue.',
+        409: 'The application or eligibility has changed. Refresh the queue.',
+        429: 'Too many requests. Please wait before trying again.'
+      }
+      rejected(messages[error.message] || 'Unable to confirm the result. Refresh the queue before retrying.')
+    } finally {
+      clearTimeout(deadline)
+      session.signal.removeEventListener('abort', abort)
+    }
+  }
+  function time(value) {
+    const date = new Date(value)
+    return Number.isFinite(+date) ? date.toLocaleString('en', {dateStyle:'medium',timeStyle:'short'}) : ''
+  }
+  function country(code) {
+    try { return new Intl.DisplayNames('en', {type:'region'}).of(code) + ' (' + code + ')' }
+    catch { return String(code) }
+  }
+  function subject(kind, item) {
+    if (kind === 'inbox') return ({deletion:'Account deletion',copyright:'Copyright notice',support:'Reader support'})[item.kind]
+    if (kind === 'profiles') return item.name
+    if (kind === 'supervisors') return country(item.country)
+    return kind === 'reports' || kind === 'videos' ? item.title : item.text || item.transcript || 'Voice comment'
+  }
+  function describe(kind, item, container) {
+    container.append(node('h3', subject(kind, item), 'copy'))
+    if (kind === 'supervisors') {
+      container.append(node('p', 'Reader ' + item.reader, 'id'), node('p', item.streak + ' consecutive evaluations', 'note'))
+    }
+    if (kind === 'videos') container.append(node('p', Math.ceil(item.duration) + ' seconds · Pending review', 'note'))
+    if (kind === 'videos' || kind === 'profiles' || kind === 'supervisors' || kind === 'inbox') {
+      container.append(node('time', time(item.submittedAt)))
+    } else {
+      container.append(node('p', item.reports + (item.reports === 1 ? ' report' : ' reports'), 'note'))
+    }
+  }
+  function render(focus = false) {
+    const nav = byId('queues')
+    nav.replaceChildren()
+    for (const kind of kinds) {
+      const select = button(labels[kind], () => { active = kind; say(); render(true) })
+      select.append(node('span', lists[kind].length, 'count'))
+      select.setAttribute('aria-pressed', String(active === kind))
+      nav.append(select)
+      if (focus && active === kind) select.focus({preventScroll:true})
+    }
+    const queue = byId('queue')
+    queue.replaceChildren()
+    if (!lists[active].length) {
+      const card = node('div', null, 'empty')
+      card.append(node('h3', empty[active]), node('p', 'You’re up to date. Refresh to check for new items.', 'note'))
+      queue.append(card)
+    }
+    const kind = active
+    for (const item of lists[kind]) {
+      const card = node('article', null, 'entry'), description = node('div')
+      describe(kind, item, description)
+      card.append(description, button('Review', () => inspect(kind, item), 'light'))
+      queue.append(card)
+    }
+  }
+  function refresh(initial = false) {
+    say()
+    run({action:'list'}, data => {
+      if (data && !data.inbox) data.inbox = []
+      if (!kinds.every(k => Array.isArray(data?.[k]))) throw new Error()
+      lists = data
+      if (initial) active = kinds.find(k => lists[k].length) || 'profiles'
+      byId('desk').hidden = byId('lock').hidden = false
+      byId('login').hidden = byId('stamp').hidden = true
+      byId('updated').textContent = 'Updated ' + time(Date.now())
+      render()
+    }, message => initial ? lock(message) : say(message, true))
+  }
+  function signIn() {
+    if (busy || document.hidden) return
+    key = field.value.trim()
+    field.value = ''
+    if (!key || /[^\x21-\x7e]/.test(key)) return lock('Paste a valid admin key.')
+    byId('loginError').textContent = ''
+    controller = new AbortController()
+    resetTimeout()
+    refresh(true)
+  }
+  byId('open').onclick = signIn
+  field.onkeydown = e => { if (e.key === 'Enter') signIn() }
+  byId('refresh').onclick = () => refresh()
+
+  function inspect(kind, item) {
+    say()
+    const id = kind === 'profiles' ? item.submissionID : kind === 'supervisors' ? item.reader : item.id
+    if (!id) return say('Refresh the queue to load this item.', true)
+    if (kind === 'videos') return run({action:'inspect-video',id}, data => {
+      if (!data?.data || data.title !== item.title || data.data.length > 16777216) throw new Error()
+      const bytes = Uint8Array.from(atob(data.data), c => c.charCodeAt(0))
+      clipURL = URL.createObjectURL(new Blob([bytes],{type:'video/mp4'}))
+      show(kind, item, id, null, data)
+    }, message => say(message,true))
+    if (kind !== 'profiles') return show(kind, item, id)
+    run({action:'inspect', id}, data => {
+      if (!data?.jpeg || typeof data.jpeg !== 'string' || data.jpeg.length > 6_000_000 ||
+          !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(data.jpeg) || !data.contact || data.name !== item.name) throw new Error()
+      show(kind, item, id, data)
+    }, message => say(message, true))
+  }
+  function show(kind, item, id, profile, clip) {
+    const application = kind === 'profiles' || kind === 'supervisors'
+    const supervisor = kind === 'supervisors'
+    const caption = { videos:'Video submission', profiles:'Creator application', supervisors:'Supervisor application',
+      comments:'Reported comment', reports:'Reported story',inbox:'Private request' }[kind]
+    byId('heading').textContent = caption
+    if (profile) {
+      const image = node('img', null, 'photo')
+      image.alt = 'Submitted profile photo'
+      image.src = 'data:image/jpeg;base64,' + profile.jpeg
+      detail.append(image)
+    }
+    describe(kind, item, detail)
+    if (kind === 'inbox') {
+      detail.append(node('p',item.email,'copy'),node('p',item.message||'No message supplied.','copy'),
+        node('p','Verify ownership separately. Never request a sign-in or recovery code. Closing a request erases only this message.','note'))
+    }
+    if (kind === 'reports' && item.reason) detail.append(node('p',item.reason,'copy'))
+    if (clip) {
+      detail.append(node('p',clip.body,'copy'))
+      for (const caption of clip.captions) if (caption) detail.append(node('p',caption,'copy'))
+      const player = node('video')
+      player.playsInline = true
+      player.controls = true
+      player.src = clipURL
+      detail.append(player)
+    }
+    if (profile) detail.append(node('p', profile.contact, 'copy'))
+    if (kind === 'comments' && item.transcript && item.text) {
+      detail.append(node('p', 'Voice transcript', 'stamp'), node('p', item.transcript, 'copy'))
+    }
+    if (!application) detail.append(node('p', id, 'id'))
+    const cancel = () => button('Cancel', close, 'light')
+    function confirm(action, title, warning, approving = false) {
+      const args = { action, id }
+      if (action === 'supervisor-approve') args.country = item.country
+      const submit = button(title, () => run(args, result => {
+        if (result?.ok !== true) throw new Error()
+        lists[kind] = lists[kind].filter(entry => entry !== item)
+        close()
+        render()
+        say(kind === 'inbox' ? 'Message deleted from the support inbox.' : clip ? (approving ? 'Story published.' : 'Video declined.') : application ? (approving ? 'Application approved.' : 'Application declined.') :
+          (kind === 'comments' ? 'Comment removed.' : 'Story removed.'))
+      }, message => {
+        byId('actionError').textContent = message
+        actions.replaceChildren(button('Close', close, 'light'))
+      }), approving ? 'approve' : 'danger')
+      const label = node('label', null, 'check')
+      const checkbox = node('input')
+      checkbox.type = 'checkbox'
+      submit.disabled = true
+      checkbox.onchange = () => { submit.disabled = !checkbox.checked }
+      label.append(checkbox, node('span', warning))
+      decision.replaceChildren(label)
+      actions.replaceChildren(cancel(), submit)
+      checkbox.focus()
+    }
+    actions.replaceChildren(cancel())
+    if (kind === 'inbox') {
+      actions.append(button('Close request', () => confirm('resolve-request','Delete this request',
+        'I have addressed this request. Delete its message and reply address permanently.')))
+    } else if (clip) {
+      const approve = button('Publish', () => confirm('approve-video','Confirm publication',
+        'I reviewed the entire video and audio, checked the story and rights, and found no prohibited content.', true))
+      approve.disabled = true
+      detail.querySelector('video').addEventListener('ended', () => { approve.disabled = false })
+      actions.append(button('Decline', () => confirm('reject-video','Confirm decline',
+        'Decline this video submission without publishing the story or awarding points.'), 'light'), approve)
+    } else if (application) {
+      actions.append(button('Decline', () => confirm(supervisor ? 'supervisor-reject' : 'reject',
+        'Confirm decline', 'I reviewed this application and intend to decline it. This decision cannot be undone.'), 'light'))
+      const approve = button('Approve', () => confirm(supervisor ? 'supervisor-approve' : 'approve',
+        'Confirm approval', supervisor ?
+          'I independently verified the applicant’s residence in ' + country(item.country) + ' and their eligibility.' :
+          'I independently verified the applicant’s legal name, likeness and ownership of the contact details.'))
+      if (profile) {
+        const image = detail.querySelector('img')
+        approve.disabled = true
+        image.decode().then(() => {
+          if (detail.contains(image) && image.naturalWidth > 0) approve.disabled = false
+        }).catch(() => {
+          if (detail.contains(image)) byId('actionError').textContent = 'Unable to display this photo. Close and try again.'
+        })
+      }
+      actions.append(approve)
+    } else {
+      const comment = kind === 'comments'
+      actions.append(button(comment ? 'Remove comment' : 'Remove story', () =>
+        confirm(comment ? 'remove-comment' : 'remove-story', 'Confirm removal',
+          comment ? 'Remove this comment and its recording permanently. This cannot be undone.' :
+          'Remove this story and its discussion permanently. This cannot be undone.'), 'danger'))
+    }
+    modal.showModal()
+  }
+})()
+</script>
+</body>
+</html>

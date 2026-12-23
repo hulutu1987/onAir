@@ -1,0 +1,332 @@
+import Foundation
+
+/// Only a collector-matched alternate report can be opened automatically.
+/// Malformed optional metadata must not discard the rest of an edition.
+struct ReadingSources: Codable {
+    struct Report: Encodable {
+        let source, title, url, publishedAt: String
+    }
+    let reports: [Report]
+
+    init(from decoder: Decoder) {
+        guard let rows = try? [[String: String]](from: decoder), rows.count <= 2 else { reports = []; return }
+        reports = rows.compactMap { row in
+            guard row.count == 4, let source = row["source"], let title = row["title"],
+                  let url = row["url"], let publishedAt = row["publishedAt"] else { return nil }
+            return Report(source: source, title: title, url: url, publishedAt: publishedAt)
+        }
+    }
+
+    func encode(to encoder: Encoder) throws { try reports.encode(to: encoder) }
+}
+
+struct ReportAddress: Hashable, Sendable {
+    let source, title, publishedAt: String
+    let url: URL
+    let domains: [String]
+}
+
+/// Licensed text may accompany a public feed. A malformed optional attachment
+/// must not prevent loading the rest of the edition.
+struct PublishedText: Codable, Hashable {
+    let paragraphs: [String]
+    let byline, license, licenseURL: String
+
+    private enum CodingKeys: CodingKey { case paragraphs, byline, license, licenseURL }
+    init(from decoder: Decoder) throws {
+        let values = try? decoder.container(keyedBy: CodingKeys.self)
+        paragraphs = (try? values?.decode([String].self, forKey: .paragraphs)) ?? []
+        byline = (try? values?.decode(String.self, forKey: .byline)) ?? ""
+        license = (try? values?.decode(String.self, forKey: .license)) ?? ""
+        licenseURL = (try? values?.decode(String.self, forKey: .licenseURL)) ?? ""
+    }
+
+    // Keep the publisher's precise license and destination paired. Never
+    // advertise a broad grant based solely on the presence of RSS paragraphs.
+    func terms(for story: Story) -> URL? {
+        guard story.platform == nil, (1...140).contains(byline.count), (2...250).contains(paragraphs.count),
+              paragraphs.allSatisfy({ !$0.isEmpty && !$0.contains("<") && !$0.contains(">") }) else { return nil }
+        let expected: (name: String, url: String)
+        switch story.source {
+        case "NASA":
+            expected = ("NASA Media Usage Guidelines", "https://www.nasa.gov/nasa-brand-center/images-and-media/")
+        case "Agência Brasil":
+            expected = ("Agência Brasil · Reprodução jornalística", "https://agenciabrasil.ebc.com.br/sobre")
+        default:
+            guard byline == story.source else { return nil }
+            expected = ("CC0 1.0 Universal", "https://creativecommons.org/publicdomain/zero/1.0/")
+        }
+        guard license == expected.name, licenseURL == expected.url else { return nil }
+        return URL(string: expected.url)
+    }
+}
+
+/// A current detail view's text only. This type deliberately cannot be encoded
+/// into a story, bookmark, draft, cloud request, or share card.
+struct ArticleBody: Hashable {
+    let paragraphs: [String]
+    let byline: String
+    let license: String?
+    let licenseURL: URL?
+    let repeatsLead: Bool
+    let alternate: ReportAddress?
+
+    private static func normalized(_ value: String) -> String {
+        value.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    init?(paragraphs: [String], byline: String, headline: String, lead: String,
+          license: String? = nil, licenseURL: URL? = nil, alternate: ReportAddress? = nil) {
+        guard (1...360).contains(paragraphs.count), byline.count <= 300,
+              paragraphs.reduce(0, { $0 + $1.utf8.count }) <= 192_000 else { return nil }
+        let title = Self.normalized(headline)
+        let summary = Self.normalized(lead)
+        var output = [String]()
+        var previous = ""
+        for raw in paragraphs {
+            let line = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            guard line.count <= 8_192 else { return nil }
+            let key = Self.normalized(line)
+            guard !key.isEmpty, key != previous, key != title, key != summary else { continue }
+            previous = key
+            output.append(line)
+        }
+        guard !output.isEmpty else { return nil }
+        let opening = Self.normalized(output.prefix(2).joined())
+        repeatsLead = summary.count >= 12 && opening.contains(summary)
+        self.paragraphs = output
+        self.byline = byline.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        self.license = license
+        self.licenseURL = licenseURL
+        self.alternate = alternate
+    }
+}
+
+enum ArticleRead {
+    case ready(ArticleBody)
+    case restricted
+    case unavailable
+}
+
+/// No URL from an arbitrary source, author, share, or unsolicited redirect can
+/// become an automatic network request. The allowlist ships with the app.
+struct PublisherPage: Hashable, Sendable {
+    private static let approved: [String: [String]] = {
+        guard let file = Bundle.main.url(forResource: "OnAirSources", withExtension: "json"),
+              let data = try? Data(contentsOf: file),
+              let sites = try? JSONDecoder().decode([String: [String]].self, from: data) else { return [:] }
+        return sites
+    }()
+    private static let newsrooms = ["Reuters": "reuters.com", "AP": "apnews.com", "The Guardian": "theguardian.com"]
+
+    let id, lead: String
+    let primary: ReportAddress
+    let alternatives: [ReportAddress]
+    let requiresFullReport: Bool
+    var url: URL { primary.url }
+    var source: String { primary.source }
+    let licensed: ArticleBody?
+
+    static func allows(_ url: URL, domains: [String]) -> Bool {
+        guard url.scheme == "https", url.user == nil, url.password == nil, url.port == nil,
+              let host = url.host?.lowercased(), !host.hasSuffix("."), url.path.count > 1,
+              url.absoluteString.utf8.count <= 4_096,
+              url.absoluteString.range(of: #"(?i)[\s\\<>]|%25|%2f|%5c"#, options: .regularExpression) == nil,
+              let path = url.path(percentEncoded: true).removingPercentEncoding?.lowercased(),
+              !path.contains("//"), !path.contains("?"), !path.contains("#"),
+              path.rangeOfCharacter(from: .controlCharacters) == nil,
+              !path.split(separator: "/").contains(where: { excludedPaths.contains(String($0)) }),
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        else { return false }
+        for item in parts.queryItems ?? [] {
+            if excludedParameters.contains(item.name.lowercased()) { return false }
+            if let value = item.value?.lowercased(),
+               value.contains("http:") || value.contains("https:") || value.contains("//") || value.contains("\\") {
+                return false
+            }
+        }
+        return domains.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+
+    private static let excludedPaths: Set<String> = [
+        ".", "..", "user", "users", "member", "members", "profile", "forum", "forums", "comment", "comments",
+        "community", "post", "posts", "social", "login", "signin", "account", "redirect", "proxy", "share",
+        "api", "feed", "go", "out",
+    ]
+    private static let excludedParameters: Set<String> = [
+        "url", "next", "redirect", "dest", "target", "callback", "return", "token", "key",
+    ]
+
+    private static func alternatives(for story: Story, sites: [String: [String]], hidden: Set<String>) -> [ReportAddress] {
+        guard let reports = story.readingSources?.reports, let origin = NewsDate.date(story.publishedAt)
+        else { return [] }
+        func publisher(_ name: String) -> String {
+            ["BBC News", "BBC Sport"].contains(name) ? "BBC" : name
+        }
+        var used = Set([publisher(story.source)])
+        return reports.compactMap { report in
+            guard let domains = sites[report.source], newsrooms[report.source] == nil,
+                  let published = NewsDate.date(report.publishedAt), published <= Date(),
+                  abs(published.timeIntervalSince(origin)) <= 12 * 3600,
+                  report.title.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count >= 5,
+                  report.title.utf16.count <= 180, report.title.rangeOfCharacter(from: .controlCharacters) == nil,
+                  !report.title.contains("<"), !report.title.contains(">"),
+                  report.url.utf8.count <= 2500,
+                  let url = URL(string: report.url, encodingInvalidCharacters: false), allows(url, domains: domains),
+                  url.path(percentEncoded: true).count >= 3, url.fragment == nil,
+                  domains.contains(where: { url.host == $0 || url.host == "www." + $0 }),
+                  !hidden.contains("feed-" + LibraryDraft.digest(Data(report.url.utf8)).prefix(24)),
+                  used.insert(publisher(report.source)).inserted else { return nil }
+            return ReportAddress(source: report.source, title: report.title, publishedAt: report.publishedAt,
+                                 url: url, domains: domains)
+        }
+    }
+
+    /// A named crawler's directives apply to that crawler through the next
+    /// agent prefix. A numeric 'max-snippet: 0' is a rule, not an agent.
+    static func restrictedByPublisher(_ header: String?) -> Bool {
+        guard let header else { return false }
+        let parameters = ["max-snippet", "max-image-preview", "max-video-preview", "unavailable_after"]
+        let blocked = #"(?:^|\s)(?:noarchive|nosnippet|noindex|noai|notranslate|none|max-snippet\s*:\s*0)(?:\s|$)"#
+        for line in header.lowercased().split(whereSeparator: { $0.isNewline }) {
+            var applies = true
+            for piece in line.split(separator: ",") {
+                var rule = piece.trimmingCharacters(in: .whitespaces)
+                if let colon = rule.firstIndex(of: ":") {
+                    let name = rule[..<colon].trimmingCharacters(in: .whitespaces)
+                    if !parameters.contains(name),
+                       name.range(of: #"^[a-z0-9*/._-]+$"#, options: .regularExpression) != nil {
+                        applies = name == "*" || name == "all" || name.hasPrefix("onair")
+                        rule = String(rule[rule.index(after: colon)...])
+                    }
+                }
+                if applies && rule.range(of: blocked, options: .regularExpression) != nil { return true }
+            }
+        }
+        return false
+    }
+
+    init?(_ story: Story, sites: [String: [String]]? = nil, hidden: Set<String> = []) {
+        // The authenticated community labels media explicitly. The public
+        // edition omits kind, but retains the audited source and article ID.
+        guard story.kind == nil || story.kind == "media",
+              story.format == nil, story.owner == nil, story.submittedBy == nil,
+              story.originalID == nil, story.linkShared != true, story.id.hasPrefix("feed-"), !hidden.contains(story.id),
+              story.editorialCorrection?.verdict != "no", story.review?.sourceStatus == "matched",
+              story.review?.status != "flagged", story.review?.safety == "passed", story.reviewed(now: Date()) != nil,
+              let domains = (sites ?? Self.approved)[story.source], let origin = story.originalLink else { return nil }
+        let article: URL
+        if story.platform == "Bluesky", let actor = Self.newsrooms[story.source] {
+            guard story.handle == "@" + actor,
+                  origin.absoluteString.hasPrefix("https://bsky.app/profile/\(actor)/post/"),
+                  origin.pathComponents.count == 5,
+                  let reference = story.related.first(where: { $0.original == true && $0.source == story.source }),
+                  let verified = URL(string: reference.url) else { return nil }
+            article = verified
+        } else {
+            guard Self.newsrooms[story.source] == nil,
+                  story.platform == nil || (story.platform == "Sina" && story.source == "Sina News")
+            else { return nil }
+            article = origin
+        }
+        guard Self.allows(article, domains: domains) else { return nil }
+        primary = ReportAddress(source: story.source, title: story.title, publishedAt: story.publishedAt,
+                                url: article, domains: domains)
+        alternatives = Self.alternatives(for: story, sites: sites ?? Self.approved, hidden: hidden)
+        requiresFullReport = story.ranking?.home == true || story.englishRank != nil || !alternatives.isEmpty
+        id = story.id
+        lead = story.brief
+        if let copy = story.fullText, let license = copy.terms(for: story) {
+            licensed = ArticleBody(paragraphs: copy.paragraphs, byline: copy.byline, headline: story.title,
+                                   lead: story.brief, license: copy.license, licenseURL: license)
+        } else { licensed = nil }
+    }
+
+    // Match the cloud's article check on the text actually delivered in
+    // this region. Preserve naturally shorter articles in the other feeds.
+    private static func complete(_ paragraphs: [String]) -> Bool {
+        let text = paragraphs.joined()
+        let length = text.utf16.count
+        guard length >= 220, !text.contains("\u{fffd}") else { return false }
+        let chinese = text.ranges(of: #/\p{Script=Han}/#).count * 4 > length
+        guard chinese || length >= 650 else { return false }
+        return Set(paragraphs.filter { $0.utf16.count >= (chinese ? 24 : 48) }).count >= 3
+    }
+
+    /// Resolve the primary first, then at most two independent reports in
+    /// collector order. Never share paragraphs or credentials across attempts.
+    @MainActor func read(_ load: (ReportAddress) async -> ArticleRead) async -> ArticleRead {
+        if let licensed { return .ready(licensed) }
+        var primaryResult: ArticleRead = .unavailable
+        for report in [primary] + alternatives {
+            guard !Task.isCancelled else { return .unavailable }
+            let result = await load(report)
+            guard !Task.isCancelled else { return .unavailable }
+            if case .ready = result { return result }
+            if report == primary { primaryResult = result }
+        }
+        return primaryResult
+    }
+
+    func result(_ json: String, for report: ReportAddress? = nil) -> ArticleRead {
+        struct Output: Decodable {
+            let status: String
+            let paragraphs: [String]?
+            let byline: String?
+        }
+        guard json.utf8.count <= 240_000,
+              let read = try? JSONDecoder().decode(Output.self, from: Data(json.utf8)) else { return .unavailable }
+        if read.status == "restricted" { return .restricted }
+        let address = report ?? primary
+        let original = address == primary
+        guard read.status == "ok", let paragraphs = read.paragraphs,
+              original || alternatives.contains(address),
+              !requiresFullReport || Self.complete(paragraphs),
+              let article = ArticleBody(paragraphs: paragraphs, byline: read.byline ?? "", headline: address.title,
+                                        lead: original ? lead : "", alternate: original ? nil : address)
+        else { return .unavailable }
+        return .ready(article)
+    }
+}
+
+/// Only the words of a story can change. Credits, dates, URLs and the stored
+/// source text remain untouched, including in the other publishers' excerpts.
+struct ReadingText: Hashable {
+    struct Excerpt: Hashable {
+        let credit: String?
+        let text: String
+    }
+
+    let id: String
+    let publisherLanguage: String?
+    let headline, lead, body: String
+    let alternate: ReportAddress?
+    let paragraphs: [String]
+    let coverage: [Excerpt]
+
+    init(_ story: Story, article: ArticleBody? = nil) {
+        id = story.id
+        publisherLanguage = ReadingLanguage.publisherHint(story)
+        headline = story.title
+        alternate = article?.alternate
+        lead = story.format == nil && alternate == nil && article?.repeatsLead != true ? story.brief : ""
+        body = story.format == nil ? "" : story.body
+        paragraphs = article?.paragraphs ?? []
+        coverage =
+            story.format == nil && !story.body.isEmpty
+            ? story.body.components(separatedBy: "\n\n").map { block in
+                let parts = block.split(separator: "\n", maxSplits: 1)
+                return Excerpt(
+                    credit: parts.count == 2 ? String(parts[0]) : nil,
+                    text: String(parts.last ?? ""))
+            } : []
+    }
+
+    /// Detect the language of the headline together with its lead. Other
+    /// publishers can have their own languages, even for the same event.
+    var sections: [[String]] {
+        let opening = [headline, lead, body].filter { !$0.isEmpty }
+        let article = alternate.map { [opening, [$0.title] + paragraphs] } ?? [opening + paragraphs]
+        return article + coverage.map { [$0.text] }
+    }
+}

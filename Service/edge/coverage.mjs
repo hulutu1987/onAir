@@ -1,0 +1,154 @@
+import {createHash} from 'node:crypto'
+import {sameEventReports} from './event-match.mjs'
+import {screenPublisherText} from '../safety/portable.mjs'
+import {primaryPage,reference,validReadingSources} from '../feeds/reading.mjs'
+import {validText} from '../feeds/text.mjs'
+import {xLink} from '../feeds/x-source.mjs'
+import {permittedPhoto} from './photos.mjs'
+
+const minute=60000
+const key=page=>createHash('sha256').update(JSON.stringify([2,page.source,page.url,page.title])).digest('hex')
+const digest=row=>JSON.stringify([row.source,row.url,row.title,row.publishedAt])
+const lead=row=>row.ranking?.home||row.englishRank
+const direct=row=>!row.platform||row.platform==='Sina'
+
+function citations(ok,values){
+  const links=ok&&Array.isArray(values)?values.slice(0,8).map(xLink).filter(Boolean):[]
+  return links.length?{figureLinks:links}:{}
+}
+
+export function pageCitations(row,checks,now){
+  const saved=checks?.[key(row)]
+  if(!saved?.ok||saved.at>now||!(now-saved.at<25*minute))return []
+  return citations(true,saved.figureLinks).figureLinks??[]
+}
+
+// Rank first, then test the held slots, same-event routes and the highest
+// ranked illustrated reserves. Check only metadata from the screened inputs.
+// The cache is private, bounded, and tied to the exact URL, title and outlet.
+export async function planReading({stories,candidates,previous,check,now=Date.now(),holdMs}) {
+  const current=new Map(candidates.map(r=>[r.id,r]))
+  const held=previous?.rows??[]
+  const due=!held.length||now-Date.parse(previous.since)>=holdMs
+  const pool=screenPublisherText(candidates.filter(c=>direct(c)&&c.date<=now&&now-c.date<1440*minute))
+  const prior=previous?.checks??{}
+  const cache=new Map(),plans=new Map(),seenURLs=new Map(candidates.map(c=>[c.url,c]))
+  const stats={examined:0,passed:0,cached:0}
+  function include(page){
+    const k=key(page)
+    if(cache.has(k))return k
+    const saved=prior[k]
+    if(saved&&typeof saved.ok==='boolean'&&saved.at<=now&&now-saved.at<(saved.ok?25:12)*minute){
+      cache.set(k,{at:saved.at,ok:saved.ok,...citations(saved.ok,saved.figureLinks)})
+      stats.cached++
+    }
+    return k
+  }
+  function plan(row) {
+    const id=digest(row)
+    if(plans.has(id))return plans.get(id)
+    const main=primaryPage(row)
+    if(!main)return
+    const fresh=current.get(row.id)
+    // A different story at the same URL invalidates the entire previous
+    // plan, including prior alternatives. Devices always try this URL first.
+    if(fresh&&(fresh.source!==row.source||fresh.title!==row.title||fresh.url!==row.url))return
+    const licensed=!!(fresh?.fullText&&fresh.title===row.title&&fresh.source===row.source&&
+      fresh.url===row.url&&validText(fresh.fullText,row))
+    const alt=[]
+    const found=sameEventReports(row,pool).map(reference)
+    // A confirmed report can leave a rolling RSS feed during the hold.
+    // A new version or an explicit rejection always overrides the old one.
+    for(const ref of row.readingSources??[])if(!seenURLs.has(ref.url))found.push(ref)
+    for(const item of found) {
+      if(alt.some(p=>p.source===item.source)||!validReadingSources({...row,readingSources:[item]},now))continue
+      alt.push(item)
+      if(alt.length===2)break
+    }
+    const p={main,licensed,alt}
+    plans.set(id,p)
+    for(const page of [main,...alt])include(page)
+    return p
+  }
+  const served=page=>cache.get(key(page))?.ok===true
+  const ready=row=>{
+    const p=plan(row)
+    return !!(p&&(p.licensed||served(p.main)||p.alt.some(served)))
+  }
+  const queued=new Set()
+  const start=Date.now()
+  async function scan(pages,max){
+    const queue=[]
+    for(const page of pages){
+      if(!page||queue.length>=max)continue
+      const k=key(page)
+      if(queued.has(k)||cache.has(k))continue
+      queued.add(k)
+      queue.push(page)
+    }
+    // Four fetchers. One page at a time per object bounds peak DOM memory.
+    // The caller receives counts only. RPC errors are not cached as a denial.
+    let index=0
+    async function next(shard){
+      while(index<queue.length&&Date.now()-start<33000) {
+        const batch=queue.slice(index,index+3)
+        index+=batch.length
+        stats.examined+=batch.length
+        let results
+        try {results=await check(batch.map(({source,url,title})=>({source,url,title})),shard)}catch{continue}
+        if(!Array.isArray(results)||results.length!==batch.length)continue
+        for(let i=0;i<batch.length;i++) {
+          const result=results[i]
+          const ok=Number.isInteger(result?.paragraphs)&&result.paragraphs>=3&&
+            Number.isInteger(result.characters)&&result.characters>=220
+          if(ok)stats.passed++
+          cache.set(key(batch[i]),{at:now,ok,...citations(ok,result?.figureLinks)})
+        }
+      }
+    }
+    await Promise.all([0,1,2,3].map(next))
+  }
+  const pages=row=>{
+    const p=plan(row)
+    return !p?[]:p.licensed?p.alt:[p.main,...p.alt]
+  }
+  const active=held.flatMap(pages)
+  // A quiet cycle may need some of the previous illustrated reports to
+  // finish the new board. Always recheck their reading routes, even when
+  // many new candidates would otherwise consume the entire probe budget.
+  await scan(active,48)
+  const rotation=due||held.some(row=>!ready(row))
+  const warm=rotation||now-Date.parse(previous.since)>=holdMs-20*minute
+  // Avoid spending the entire picture or network allowance on a single feed.
+  const priority=stories.filter(s=>Date.parse(s.publishedAt)<=now&&now-Date.parse(s.publishedAt)<21*3600000)
+  const extras=priority.filter(s=>!lead(s)&&permittedPhoto(s))
+  const counts=new Map()
+  const wave=extras.filter(s=>{
+    const count=(counts.get(s.source)??0)+1
+    counts.set(s.source,count)
+    return count<=3
+  })
+  const alternates=stories.flatMap(s=>plan(s)?.alt??[])
+  const fronts=priority.filter(lead).flatMap(pages)
+  const chances=[...wave,...extras,...priority].flatMap(pages)
+  const limit=rotation?48:warm?9:4
+  const order=rotation?[...fronts,...chances.slice(0,16),...alternates.slice(0,6),...chances,...alternates]:
+    [...alternates,...fronts,...chances]
+  await scan(order,Math.max(0,limit-stats.examined))
+  function attach(row){
+    delete row.readingSources
+    const p=plans.get(digest(row))
+    const refs=p?.alt.filter(served)
+    if(refs?.length)row.readingSources=refs
+  }
+  for(const row of [...held,...stories])attach(row)
+  const checks=Object.fromEntries(cache)
+  // Recheck what survived the final export, including the byte limit and
+  // exact credit fields. A route dropped in serialization must not qualify.
+  function exported(row){
+    const p=plans.get(digest(row))
+    return !!(p&&(row.fullText&&p.licensed&&validText(row.fullText,row)||served(p.main)||
+      row.readingSources?.some(r=>p.alt.some(a=>a.url===r.url&&a.source===r.source&&served(r)))))
+  }
+  return {ready,checks,stats,exported}
+}

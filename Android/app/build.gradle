@@ -1,0 +1,154 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+def localUiTests = providers.gradleProperty("localUiTests").orNull == "true"
+def pushEnabled = providers.gradleProperty("storePush").orNull == "true"
+
+android {
+    namespace 'com.fieldnews.reader'
+    compileSdk 36
+    defaultConfig {
+        applicationId "com.example.onair"
+        minSdk 29
+        targetSdk 36
+        versionCode 16
+        versionName "1.0.14"
+        buildConfigField "boolean", "PUBLIC_EDITION", "false"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+    buildFeatures { compose true; buildConfig true }
+    // A checkout can compile unsigned bundles. Only configure a signer when explicitly requested.
+    def uploadPath = providers.environmentVariable("ONAIR_UPLOAD_STORE").orNull
+    if (uploadPath) {
+        def uploadStore = rootProject.file(uploadPath)
+        def uploadPass = providers.environmentVariable("ONAIR_UPLOAD_PASSWORD").orNull
+        def uploadAlias = providers.environmentVariable("ONAIR_UPLOAD_ALIAS").orNull
+        if (!uploadStore.isFile() || !uploadPass || !uploadAlias) {
+            throw new GradleException("Set ONAIR_UPLOAD_STORE, ONAIR_UPLOAD_PASSWORD and ONAIR_UPLOAD_ALIAS together")
+        }
+        signingConfigs {
+            playUpload {
+                storeFile uploadStore
+                storeType "PKCS12"
+                storePassword uploadPass
+                keyAlias uploadAlias
+                keyPassword uploadPass
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            buildConfigField "boolean", "PUBLIC_EDITION", (!localUiTests).toString()
+            if (localUiTests) applicationIdSuffix ".uitest"
+        }
+        // Developer-only loopback and explicitly paired servers.
+        preview {
+            initWith release
+            applicationIdSuffix ".preview"
+            signingConfig signingConfigs.debug
+            minifyEnabled true
+            ndk { abiFilters "armeabi-v7a", "arm64-v8a" }
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            matchingFallbacks = ['release']
+        }
+        release {
+            buildConfigField "boolean", "PUBLIC_EDITION", "true"
+            if (uploadPath) signingConfig signingConfigs.playUpload
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+        storecheck {
+            initWith release
+            applicationIdSuffix ".storecheck"
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
+    }
+    sourceSets.release.res.srcDir("src/store/res")
+    sourceSets.storecheck.res.srcDir("src/store/res")
+    if (!localUiTests) sourceSets.debug.res.srcDir("src/store/res")
+    if (pushEnabled) {
+        def pushFile = file("google-services.json")
+        if (!pushFile.isFile()) throw new GradleException("Missing app/google-services.json for -PstorePush=true")
+        def config = new groovy.json.JsonSlurper().parse(pushFile)
+        def appId = defaultConfig.applicationId
+        def client = config.client?.find { it.client_info?.android_client_info?.package_name == appId }
+        def clientKey = client?.api_key?.find { it.current_key }?.current_key
+        if (!clientKey || !client.client_info.mobilesdk_app_id ||
+            !config.project_info?.project_number || !config.project_info.project_id) {
+            throw new GradleException("Missing Android Firebase registration for $appId")
+        }
+        // Only Firebase client fields are resources. Never supply a service account here.
+        def enabledTypes = [buildTypes.release]
+        if (!localUiTests) enabledTypes.add(buildTypes.debug)
+        enabledTypes.each { type ->
+            type.resValue "string", "google_app_id", client.client_info.mobilesdk_app_id
+            type.resValue "string", "google_api_key", clientKey
+            type.resValue "string", "gcm_defaultSenderId", config.project_info.project_number
+            type.resValue "string", "project_id", config.project_info.project_id
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    packaging { resources.excludes += ["META-INF/DEPENDENCIES","META-INF/AL2.0","META-INF/LGPL2.1"] }
+    if (providers.gradleProperty('paired').orNull == "true") {
+        def community = rootProject.file("../.build-live/community/device.json")
+        def pairedFile = community.isFile() ? community : rootProject.file("../.build-phone/phone.json")
+        if (!pairedFile.isFile()) throw new GradleException('Missing private development pairing')
+        def pairing = tasks.register('localPairing', Sync) {
+            from(pairedFile)
+            rename 'phone.json', 'device.json'
+            into layout.buildDirectory.dir("personal")
+        }
+        sourceSets.preview.assets.srcDir(layout.buildDirectory.dir("personal"))
+        tasks.matching { it.name == "prePreviewBuild" }.configureEach { dependsOn(pairing) }
+    }
+    // Independent opt-ins. Never package the surrounding Firebase directory
+    // or attach a previous private build's assets to a normal build.
+    if (providers.gradleProperty('cloud').orNull == "true") {
+        def cloudFile = rootProject.file("../.build-live/cloud/newsman-cloud.json")
+        if (!cloudFile.isFile()) throw new GradleException('Missing private cloud edition configuration')
+        def cloudEdition = tasks.register('localCloudEdition', Sync) {
+            from(cloudFile)
+            into layout.buildDirectory.dir("privateCloud")
+        }
+        sourceSets.preview.assets.srcDir(layout.buildDirectory.dir("privateCloud"))
+        tasks.matching { it.name == "prePreviewBuild" }.configureEach { dependsOn(cloudEdition) }
+    }
+}
+dependencies {
+    implementation "androidx.media3:media3-exoplayer:1.8.0"
+    implementation "androidx.media3:media3-exoplayer-hls:1.8.0"
+    implementation "androidx.media3:media3-datasource-okhttp:1.8.0"
+    implementation "androidx.media3:media3-ui:1.8.0"
+    implementation "com.google.firebase:firebase-messaging:25.1.2"
+    implementation 'androidx.core:core-ktx:1.16.0'
+    implementation 'androidx.browser:browser:1.10.0'
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.compose.ui:ui:1.8.3'
+    implementation 'androidx.compose.foundation:foundation:1.8.3'
+    implementation 'androidx.compose.material3:material3:1.3.2'
+    implementation 'androidx.compose.material:material-icons-extended:1.7.8'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.4'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.google.mlkit:translate:17.0.3'
+    implementation 'com.google.mlkit:language-id:17.0.6'
+    implementation 'com.google.mlkit:genai-proofreading:1.0.0-beta1'
+    implementation 'com.google.zxing:core:3.5.4'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250107'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4:1.8.3'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest:1.8.3'
+}

@@ -1,0 +1,22 @@
+{
+  "name": "fieldnews-service",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs feeds/*.test.mjs",
+    "review": "node review.mjs"
+  },
+  "dependencies": {
+    "@jsquash/webp": "1.5.0",
+    "fast-xml-parser": "5.12.1",
+    "he": "2.0.0",
+    "jpeg-js": "0.4.4",
+    "opencc-js": "1.4.2",
+    "sharp": "0.35.6"
+  }
+}

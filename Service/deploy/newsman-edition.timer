@@ -1,0 +1,11 @@
+[Unit]
+Description=Update the newsman edition every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00
+Persistent=true
+AccuracySec=10s
+Unit=newsman-edition.service
+
+[Install]
+WantedBy=timers.target

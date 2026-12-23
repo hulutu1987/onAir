@@ -1,0 +1,18 @@
+[Unit]
+Description=Build and publish the newsman mobile edition
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=newsman
+WorkingDirectory=/opt/newsman/Service
+EnvironmentFile=/etc/newsman/edition.env
+ExecStart=/usr/bin/node remote.mjs
+TimeoutStartSec=220
+ProtectSystem=strict
+PrivateTmp=true
+NoNewPrivileges=true
+PrivateDevices=true
+ProtectHome=true
+UMask=0077
