@@ -33,7 +33,26 @@ try {
     '在第一层大厅，参观者可以看到一百多件不同时期的建筑模型，还能近距离观察早期的城市地图。'+
     '二楼设有视听资料区，读者可在这里收听档案馆整理的口述历史录音，也可以在线上预约其他录音资料。'+
     '市民如果有愿意公开的历史照片，也可联系展览负责人提供复印件。'+cn2
+  const signed='Source: Regional Museum'
+  const splitBody=wrap('<h1>The museum opens</h1><section itemprop="articleBody"><p>'+one+'</p><p>'+two+'</p></section>'+
+    '<aside>More stories</aside><section itemprop="articleBody"><p>'+three+'</p></section>'+
+    '<section itemprop="articleBody"><p>The exhibit closes in May.</p></section>')
+  const table='<table><tr><th>Index</th><th>Change</th><th>Price</th></tr>'+
+    '<tr><td><p>A</p></td><td>+1.2%</td><td>0</td></tr>'+
+    '<tr><td>B</td><td>-1.2%</td><td>0</td></tr>'+
+    '<tr hidden><td>Hidden</td><td>4</td></tr></table>'
   const stories=[
+    [wrap(main+table),[one,two,three,'Index | Change | Price','A | +1.2% | 0','B | -1.2% | 0'],''],
+    [splitBody,[one,two,three,'The exhibit closes in May.'],''],
+    [wrap(main+'<p>'+signed+'</p>'),[one,two,three,signed],''],
+    [wrap(main+'<p>Reporting by Jane</p><p>Edited by Alex</p>'),[one,two,three,'Reporting by Jane','Edited by Alex'],''],
+    [wrap(main+'<p>The museum opens</p><p>'+one+'</p>'),[one,two,three,'The museum opens',one],''],
+    ['<div id="maincontent" class="news"><div class="KonaBody"><div class="meat">'+main+'</div></div></div>',[one,two,three],''],
+    ['<article class="new-body"><div id="news-body">'+main+'<p>– TIMES/AFP</p></div></article>'+
+      '<article class="group"><p>'+two+'</p></article>',[one,two,three,'– TIMES/AFP'],''],
+    ['<div class="whitecon article"><div class="article_wrap"><div class="text boxText">'+main+
+      '<h4>相關新聞請見︰</h4><p class="appE1121">Download app</p></div></div></div>',[one,two,three],''],
+
     ['<div id="cmsMainContent"><div class="text">'+main+'</div></div>',[one,two,three],''],
     ['<div class="wysiwyg--all-content">'+main+'<section class="more-on"><p>Other articles</p></section></div>',[one,two,three],''],
     ['<div class="storyline-wrapper">'+main.replace(three,three+' REUTERS')+'</div>',[one,two,three+' REUTERS'],'REUTERS'],
@@ -45,6 +64,16 @@ try {
   ]
   for(const [html,paragraphs,byline] of stories)assert.deepEqual(await read(html),{status:'ok',paragraphs,byline})
   const checks=[
+    [wrap(main+'<p>Final sentence unfinished</p>'+table),'unavailable'],
+    [wrap(main+table.replace('Price','Subscribe to continue reading')),'restricted'],
+    [wrap(main+'<p>To be continued…</p><p>'+signed+'</p>'),'unavailable'],
+    [wrap(main+'<p>Last sentence unfinished</p><p>Reporting by Jane</p>'),'unavailable'],
+    [wrap(main+'<p>Source: More to come…</p>'),'unavailable'],
+    [splitBody.replace('The exhibit closes in May.','Continue reading'),'unavailable'],
+    [splitBody.replace('The exhibit closes in May.','The exhibit…'),'unavailable'],
+    [splitBody.replace('The exhibit closes in May.','Log in to continue reading'),'restricted'],
+    [splitBody.replace('The exhibit closes in May.','<span data-nosnippet>Other</span>'),'restricted'],
+    [wrap('<section itemprop="articleBody">'+main+'</section>')+wrap('<section itemprop="articleBody">'+main+'</section>'),'unavailable'],
     [wrap('<p>'+one+'</p>'),'unavailable'],
     [wrap(main)+wrap(main),'unavailable'],
     [wrap(main+'<p>Subscribe to continue reading</p>'),'restricted'],

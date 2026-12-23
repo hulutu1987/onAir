@@ -39,7 +39,10 @@ internal data class StoryTranslation(
     val preparing: Boolean = false,
     val retry: Boolean = false,
     val unsupported: Boolean = false
-)
+) {
+    fun display(source: String, original: Boolean): String =
+        if (original) source else text[source]?.takeIf { it.isNotBlank() } ?: source
+}
 
 // Detect the headline together with its lead. Names, timestamps, credits and publisher
 // attributions never enter the model. Preserve section identity and paragraph breaks.

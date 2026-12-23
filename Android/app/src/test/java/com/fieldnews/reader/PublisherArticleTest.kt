@@ -246,6 +246,39 @@ class PublisherArticleTest {
             assertEquals(ArticleRead.Unavailable, source.decoded(bad))
     }
 
+    @Test fun liveLocalAndCloudEditionsResolveTheSameVerifiedFullArticle() {
+        val row = sample("https://www.nasa.gov/news-release/test/", "NASA")
+            .put("fullText", JSONObject().put("paragraphs", JSONArray(english.map { it.trim() }))
+                .put("byline", "NASA").put("license", "NASA Media Usage Guidelines")
+                .put("licenseURL", "https://www.nasa.gov/nasa-brand-center/images-and-media/"))
+        val local = JSONObject(row.toString()).put("kind", "media")
+        for (field in listOf("author", "submittedBy", "originalID", "forwardedBy", "platform", "handle", "format"))
+            local.put(field, JSONObject.NULL)
+        val time = "2026-12-22T12:30:00Z"
+        for (item in listOf(row, local)) {
+            val feed = JSONObject().put("editionOrigin", "live").put("updatedAt", time)
+                .put("editionStatus", JSONObject().put("lastSuccessAt", time))
+                .put("stories", JSONArray().put(item))
+            val story = feed.readerStories().single()
+            assertEquals(english.map { it.trim() }, plan(story)?.supplied?.paragraphs)
+            assertNull(PublisherArticle.from(story, directory, hidden = setOf(story.str("id"))))
+            assertNull(plan(story.put("kind", "repost")))
+        }
+    }
+
+    @Test fun repeatedQuotesAndFinancialSymbolsRemainInTheirOriginalPositions() {
+        val row = checkNotNull(plan(sample()))
+        val lines = listOf("Earnings changed by +3.5%.", "Earnings changed by -3.5%.",
+            "Earnings changed by +35%.", "Headline", "Reporter", "Earnings changed by +3.5%.")
+        val ready = row.decoded(returned("ok", "Headline", "BBC News", "Reporter", *lines.toTypedArray()))
+            as ArticleRead.Ready
+        assertEquals(lines, ready.article.paragraphs)
+        assertFalse(ready.article.repeatsLead("Earnings changed by -35%."))
+        assertFalse(ready.article.repeatsLead("Earnings changed by 3.5%."))
+        assertTrue(ready.article.repeatsLead("EARNINGS changed   by +3.5%. Earnings…"))
+        assertFalse(ready.article.repeatsLead("Earnings changed by -3..."))
+    }
+
     @Test fun localParagraphsNeverModifyStoriesAndRepeatLeadIsSuppressed() {
         val row = sample()
         val original = row.toString()

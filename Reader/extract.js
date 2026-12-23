@@ -31,6 +31,7 @@
     if(wall.test(text(one('footer')))||wall.test(text(one('[role="dialog"]'))))return denied()
     const avoid=/(?:^|[^a-z])(?:ad|ads|adv|advert|advertising|adverts?|advertisement|adslot|adserver|adunit|share|sharing|related|recommended|recommendation|recirc|newsletter|sign[-_]?up|breadcrumb|byline|author|disclaimer|comments?|reaction|caption|credit|sponsor|sponsored|social|promo|copyright|teaser|toolbar|outbrain|widget|sidebar|subscribe|taboola|pagination|more[-_]stories|story[-_]meta|tags|footer|read[-_]more)(?![a-z])/i
     const containers=[
+      '#maincontent.news .KonaBody > .meat,article.new-body > #news-body,.whitecon.article .article_wrap > .text.boxText',
       '#article.article,.left_zw,#paragraph.post_content,#storytext,.article-body-commercial-selector,.c-article-content,.conteudo-noticia,.storyline-wrapper,.tdb_single_content .tdb-block-inner,.wysiwyg--all-content,#cmsMainContent > .text,.t-content__article-wrapper .t-content__body',
       '[itemprop="articleBody"],[data-testid="article-body"],[data-component="article-body"],[data-article-body]',
       '#articleBody,#article-body,.p_mainnew,.artText,.Normal,.article-body-commercial-selector,.storyline-wrapper,.wysiwyg-content,.c-article-content,.conteudo-noticia,.tdb_single_content,.entry-content,.article__content,.article__body,.story__body,.story-body,.article-body,.article-content,.article-body__content,.story-body__inner,.articleBody,[class*="ArticleRender_article__"],.ArticleBody-articleBody,.caas-body,.field--name-body,.post-content,.article-text,.article-page__content,.m-article-body,.article-body-text,.article_body,.m-detail-body,.article-content-container,#article-content,.content-item-body,[data-article-content]',
@@ -38,19 +39,32 @@
     ]
     // Prefer a marked body. For unmarked templates require a unique article
     // root, so home pages, side rails and lists cannot become a single story.
-    let root
+    let roots=[]
     for(const group of containers) {
-      const candidates=Array.from(document.querySelectorAll(group)).filter(e=>!e.closest(controls)&&visible(e)&&text(e).length>=70)
+      const marked=Array.from(document.querySelectorAll(group)).filter(e=>!e.closest(controls)&&visible(e))
+      // Some publishers split articleBody around ads. Keep even a short
+      // closing section, but never merge independent stories or cards.
+      if(marked.length>1&&marked.every(e=>e.matches('[itemprop="articleBody"]'))){
+        const parent=marked[0].parentElement
+        const feature=parent?.closest('article,[role="article"]')
+        if(feature&&feature.querySelectorAll('h1').length===1&&marked.every(e=>
+          e.parentElement===parent&&!e.querySelector('article,h1'))){
+          roots=marked
+          break
+        }
+      }
+      const candidates=marked.filter(e=>text(e).length>=70)
       const outer=candidates.filter(e=>!candidates.some(other=>other!==e&&other.contains(e)))
-      if(outer.length===1){root=outer[0];break}
+      if(outer.length===1){roots=outer;break}
       if(outer.length>1)return fail()
     }
+    const [root]=roots
     if(!root)return fail()
     if(!root.closest('article,[role="article"]')&&root.querySelectorAll('article').length>1)return fail()
     if(root.matches('main,[role="main"],#main-content')&&!root.querySelector('h1'))return fail()
     for(let e=root;e&&e!==document.body;e=e.parentElement)if(!visible(e))return fail()
     const article=root.closest('article,[role="article"]')||root
-    if(wall.test(text(article))||root.querySelector('[data-nosnippet]'))return denied()
+    if(wall.test(text(article))||roots.some(e=>e.querySelector('[data-nosnippet]')))return denied()
     // An apparent ending on page 1 is still incomplete. Do not follow an
     // arbitrary URL supplied by a page or try to expand gated fragments.
     if(one('head link[rel~="next" i],head link[rel~="prev" i],.article-pagination a,.article-pager a,[data-article-pagination]')||
@@ -71,16 +85,23 @@
       if(!author.closest('aside,nav,footer,[hidden],[aria-hidden="true"]')&&visible(author))byline=credit(text(author))
     }
     const paragraphs=[]
-    const skip=/^(?:advertisement|advertising|sponsored content|recommended stories|related (?:articles|stories)|read (?:more|also)|also read|see also|click (?:here|to)|sign up (?:here|for|to)|subscribe (?:now|to)|follow us|more on this story|reporting by|all rights reserved|责任编辑|本文来源|新闻线索|相关阅读|相关推荐|延伸阅读|更多报道|点击进入|点击查看|广告声明|版权声明|分享至|【编辑[：:]|©)/i
+    const skip=/^(?:advertisement|advertising|sponsored content|recommended stories|related (?:articles|stories)|read (?:more|also)|also read|see also|click (?:here|to)|sign up (?:here|for|to)|subscribe (?:now|to)|follow us|more on this story|all rights reserved|责任编辑|本文来源|新闻线索|相关阅读|相关推荐|延伸阅读|更多报道|点击进入|点击查看|广告声明|版权声明|分享至|【编辑[：:]|©)/i
     const boundary='p,h2,h3,h4,div,ul,ol,li,blockquote,section,table,tr,td,th,dl,dt,dd,pre,br,address'
-    let partial='',n=0,anchors=0,last=''
+    const tableRows=new Set()
+    let partial='',n=0,anchors=0,last='',row=null,cell=null
     const split=()=>{
       const s=clean(partial)
       partial=''
       const linkOnly=anchors>=s.length*.85
       anchors=0
+      // Numbers, signs and repeated values are meaningful within a table.
+      // Group visible cells by row so a quote stays next to its value.
+      if(cell){
+        if(s&&!linkOnly&&!skip.test(s))cell.push(s)
+        return
+      }
       if(s)last=s
-      if(s.length<2||s===heading||s===byline||skip.test(s)||s===paragraphs.at(-1)||linkOnly)return
+      if(s.length<2||(!paragraphs.length&&(s===heading||s===byline))||skip.test(s)||s===paragraphs.at(-1)||linkOnly)return
       if(/^(?:https?:\/\/\S+|[\p{N}\p{P}\p{S}\s]+)$/u.test(s))return
       paragraphs.push(s)
     }
@@ -91,16 +112,33 @@
       if(e.nodeType!==1||e.matches(controls+',h1')||!visible(e))return
       const ident=[e.id,e.className,e.getAttribute('data-component'),e.getAttribute('data-testid')].join(' ')
       if(e.matches('.pictext,.adEditor,.noticias-relacionadas,.post-content-w-full,.advertisement,.photocaption,.artificial-insert,.img_descr,.related-news,.article-footer,.article-end,.img_wrapper,.article-caption,.image-caption,.tag-list,.person-wrapper,.more-on,[class*="-MetadataStripContainer"],[class*="-StyledTagContainer"]')||avoid.test(ident)||e!==root&&e.matches('article,[role="article"]'))return
+      if(root.matches('.text.boxText')&&(e.matches('p.appE1121,.suggest,.suggestBottom')||
+        e.matches('h4')&&/^相關新聞請見[︰：:]?$/.test(text(e))))return
+      if(e.matches('blockquote.twitter-tweet,blockquote.instagram-media,blockquote.text-post-media,.threads-embed'))return
       const block=e.matches(boundary)
       if(block)split()
+      const startRow=!row&&e.matches('tr')&&e.children.length>1&&
+        !e.closest('[role="presentation"],[role="none"]')&&!e.querySelector('table')
+      if(startRow)row=[]
+      const startCell=row&&!cell&&e.matches('td,th')
+      if(startCell)cell=[]
       const prose=inside||e.matches('p,h2,h3,h4,blockquote,li,td,th,dd')
       const start=partial.length
       for(let c=e.firstChild;c;c=c.nextSibling)visit(c,prose,depth+1)
       if(e.localName==='a')anchors+=Math.max(0,partial.length-start)
       if(block)split()
+      if(startCell){row.push(cell.join(' '));cell=null}
+      if(startRow){
+        const line=row.join(' | ')
+        if(row.some(Boolean)){
+          tableRows.add(paragraphs.length)
+          paragraphs.push(line)
+          last=line
+        }
+        row=null
+      }
     }
-    visit(root,!simple,0)
-    split()
+    for(const section of roots){visit(section,!simple,0);split()}
     const combined=paragraphs.join('\n')
     if(!paragraphs.length||paragraphs.length>360||combined.length>90000||
        paragraphs.some(p=>p.length>8192)||combined.includes('\ufffd'))return fail()
@@ -116,11 +154,21 @@
     const cjk=(combined.match(/[\u3400-\u9fff]/g)||[]).length>=20
     const cut=/(?:…|\.{3}|\[(?:…|\.{3}|more)\]|read more|continue reading|继续阅读|展开全文|阅读全文|未完待续|未完待續)[\s”"'’»）)\]。.!?！：:]*$/i
     const complete=s=>/[。.!?！？]\s?[”"'’»）)\]]*(?:\s+(?:REUTERS|AFP|AP|BLOOMBERG|新华社)|\s*[(（]完[)）])?$/.test(s)&&!cut.test(s.slice(-100))
-    const signed=tail.length<100&&/\b(?:guardian|contributed to this report|correspondent|reporter)\b/i.test(tail)&&complete(paragraphs.at(-2)||'')
-    if(cut.test(last.slice(-100))||more.test(last)||cut.test(tail.slice(-100))||(!complete(tail)&&!signed))return fail()
+    // Attribution often ends in a name, not a period. Keep it in the
+    // rendered body, but check the last prose sentence *before* it.
+    const creditLine=s=>s.length<=200&&(/^(?:sources?\s*[:：]|reporting by\s|additional reporting by\s|edited by\s|來源[：:]|来源[：:])/i.test(s)||
+      !complete(s)&&s.length<100&&/\b(?:guardian|contributed to this report|correspondent|reporter)\b/i.test(s)||
+      root.id==='news-body'&&/^[-–—]\s*TIMES(?:\/[A-Z]{2,12})*$/.test(s)||
+      root.matches('.text.boxText')&&/^☆[^☆]+☆$/.test(s))
+    let end=paragraphs.length-1
+    while(end>0&&(tableRows.has(end)||creditLine(paragraphs[end]))){
+      if(cut.test(paragraphs[end].slice(-100))||more.test(paragraphs[end]))return fail()
+      end--
+    }
+    if(cut.test(last.slice(-100))||more.test(last)||!complete(paragraphs[end]))return fail()
     // Ignore headings, duplicate leads and short navigation labels when
     // measuring prose. Solidot intentionally publishes long single blocks.
-    const prose=new Set(paragraphs.filter(s=>s.length>=(cjk?22:45)&&complete(s)))
+    const prose=new Set(paragraphs.filter((s,i)=>!tableRows.has(i)&&s.length>=(cjk?22:45)&&complete(s)))
     const single=root.matches('.p_mainnew')&&cjk&&paragraphs.length===1&&tail.length>=240&&
       new Set(tail.split(/[。！？]/).filter(s=>s.length>=12)).size>=4
     if(!single&&(prose.size<2||[...prose].join('').length<(cjk?100:200)))return fail()

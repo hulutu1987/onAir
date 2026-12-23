@@ -174,13 +174,14 @@ struct ArticlePage: View {
                         TranslationSheet(
                             text: Manuscript(
                                 title: item.title,
-                                body: [item.author == nil ? item.brief : "", item.body].joined(separator: "\n")),
+                                body: ReadingText(item, article: articleBody(item)).translationBody),
                             apply: nil)
                     }
                 #else
                     .translationPresentation(
                         isPresented: $translate,
-                        text: [item.title, item.author == nil ? item.brief : "", item.body].joined(separator: "\n"))
+                        text: [item.title, ReadingText(item, article: articleBody(item)).translationBody]
+                            .filter { !$0.isEmpty }.joined(separator: "\n\n"))
                 #endif
                 .alert("Report this story", isPresented: $report) {
                     TextField("Describe the issue", text: $reason)
@@ -312,7 +313,7 @@ struct ArticlePage: View {
             ForEach(Array(article.paragraphs.enumerated()), id: \.offset) { index, paragraph in
                 Text(verbatim: translation[paragraph] ?? paragraph)
                     .font(.system(.body, design: .serif)).foregroundStyle(Color.ink)
-                    .lineSpacing(7).fixedSize(horizontal: false, vertical: true)
+                    .lineSpacing(7).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     .accessibilityIdentifier("article.paragraph.\(index)")
                     #if DEBUG && NEWSMAN_DEVICE && os(iOS) && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
                         .onAppear {
@@ -342,7 +343,7 @@ struct ArticlePage: View {
                 .font(.subheadline).foregroundStyle(Color.mutedInk).accessibilityIdentifier("article.restricted")
         case .unavailable:
             HStack {
-                Text("The article couldn’t load here. You can open the publisher’s page below.")
+                Text("The full article couldn’t load. Open the publisher’s page or retry.")
                 Spacer()
                 Button("Retry") { opened = nil; retry += 1 }.fontWeight(.semibold)
             }.font(.subheadline).foregroundStyle(Color.mutedInk).accessibilityIdentifier("article.unavailable")

@@ -1,7 +1,7 @@
 import {articleID} from './parse.mjs'
 import {publicationTime} from './publication.mjs'
 import {sources} from './sources.mjs'
-import {sourceOf,portableRisk,unsafeText} from '../safety/portable.mjs'
+import {sourceOf,portableRisk,unsafeText,screenPublisherText} from '../safety/portable.mjs'
 import {sameEventReports} from '../edge/event-match.mjs'
 
 // Only canonical newsroom pages. Never follow a feed-provided redirect,
@@ -61,4 +61,29 @@ export function validReadingSources(row,now) {
     distinct.add(ref.source)
   }
   return true
+}
+
+// The standalone collector has no page-probing workers. Compare each ranked
+// story with the original pool, including reports folded into the same event.
+// Phones check readability and restrictions before showing a linked article.
+export function localReadingSources(stories,candidates,now) {
+  const pool=screenPublisherText(candidates.filter(item=>{
+    const age=now-publicationTime(item.publishedAt)
+    return age>=0&&age<86_400_000&&(!item.platform||item.platform==='Sina')&&
+      !item.owner&&!item.userID&&(!item.review||primaryPage(item))
+  }))
+  return stories.map(({readingSources,...story})=>{
+    if(!primaryPage(story)||story.owner||story.userID)return story
+    const refs=[]
+    for(const item of sameEventReports(story,pool)){
+      const ref=reference(item)
+      if(!validReadingSources({...story,readingSources:[ref]},now))continue
+      // BBC News and BBC Sport share an outlet, as in the mobile readers.
+      if(refs.some(r=>r.source===ref.source||!hosts.get(r.source).isDisjointFrom(hosts.get(ref.source))))continue
+      refs.push(ref)
+      if(refs.length===2)break
+    }
+    if(refs.length)story.readingSources=refs
+    return story
+  })
 }

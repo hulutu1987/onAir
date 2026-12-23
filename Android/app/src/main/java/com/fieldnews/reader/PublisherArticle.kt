@@ -27,19 +27,16 @@ internal sealed interface ArticleRead {
 }
 
 private val space = Regex("""[\s\p{Z}]+""")
-private val punctuation = Regex("""[^\p{L}\p{N}]+""")
 private val forbidden = Regex("""[\u0000-\u0008\u000B\u000C\u000E-\u001F\u202A-\u202E]|</?[a-zA-Z][^>]*>""")
 private fun readable(text: String): String = space.replace(text, " ").trim()
-private fun comparable(text: String) = punctuation.replace(text.lowercase(), "")
 
 // A syndicated lead is often a truncated copy of one or two opening sentences.
 // Keep the complete opening paragraphs, hiding the shorter duplicate.
 internal fun ArticleText.repeatsLead(lead: String): Boolean {
-    val key = comparable(lead)
+    val key = readable(lead).lowercase().removeSuffix("…").removeSuffix("...").trimEnd()
     if (key.isEmpty()) return false
-    val opening = paragraphs.take(3).joinToString("") { comparable(it) }
-    return paragraphs.take(3).any { comparable(it) == key } ||
-        key.length >= 20 && opening.contains(key)
+    val opening = paragraphs.take(3).map { readable(it).lowercase() }
+    return key in opening || key.length >= 20 && opening.joinToString(" ").startsWith(key)
 }
 
 private fun secureArticleURL(value: String): HttpUrl? {
@@ -168,7 +165,7 @@ internal data class PublisherArticle(
         if (parts.length() !in 1..420) return null
         val byline = readable(value.opt("byline") as? String ?: "")
         if (byline.length > 360 || forbidden.containsMatchIn(byline)) return null
-        val seen = mutableSetOf(comparable(title), comparable(byline), comparable(source), "")
+        val header = setOf(readable(title), byline, readable(source))
         val paragraphs = mutableListOf<String>()
         val prose = if (checkLength) mutableSetOf<String>() else null
         var length = 0
@@ -182,7 +179,11 @@ internal data class PublisherArticle(
                 han += raw.codePoints().filter { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }.count()
             }
             val line = readable(raw)
-            if (seen.add(comparable(line))) paragraphs += line
+            // Only strip repeated opening metadata and adjacent duplicate blocks.
+            // Punctuation, signed numbers and recurring quotes can change the story.
+            if (line.isBlank() || line == paragraphs.lastOrNull() ||
+                (paragraphs.isEmpty() && line in header)) continue
+            paragraphs += line
         }
         // Recheck the publisher's current response against the same floors as
         // the collector. A page can change into a teaser after a successful scan.

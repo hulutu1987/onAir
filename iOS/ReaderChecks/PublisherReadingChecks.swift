@@ -72,9 +72,28 @@ extension ReaderChecks {
         let article = try media(["fullText":payload])
         let persisted = try JSONDecoder().decode(Story.self, from: JSONEncoder().encode(article))
         let copy = PublisherPage(persisted, sites: sites)?.licensed
-        precondition(copy?.paragraphs == text && copy?.byline == "Writer" && copy?.licenseURL?.absoluteString == rights)
+        precondition(copy?.paragraphs == [allowed.brief] + text && copy?.repeatsLead == true)
+        precondition(copy?.byline == "Writer" && copy?.licenseURL?.absoluteString == rights)
         let reading = ReadingText(article, article: copy)
         precondition(reading.sections.first == [allowed.title,allowed.brief]+text && reading.coverage == original.coverage)
+        precondition(reading.translationBody == ([allowed.brief] + text).joined(separator: "\n\n"))
+        precondition(ReadingText(creator).translationBody == creator.body)
+        precondition(original.translationBody == allowed.brief + "\n\nSeparate summary.")
+        let financial = ["Market +3%.", "Market -3%.", "12.5", "125", "US", "us", "Market +3%.",
+                         allowed.title, allowed.brief, "Writer", allowed.source]
+        let intact = ArticleBody(paragraphs: [allowed.source, "Writer", allowed.title, "Market   +3%."] + financial,
+                                 byline: "Writer", headline: allowed.title, lead: "Market -2%.", source: allowed.source)!
+        precondition(intact.paragraphs == financial && !intact.repeatsLead)
+        for suffix in ["...", "…"] {
+            let preview = "Markets have risen sharply"
+            let exact = ArticleBody(paragraphs: [preview + " since Tuesday."], byline: "Editor", headline: "Markets",
+                                    lead: preview + suffix)
+            precondition(exact?.repeatsLead == true)
+        }
+        let changedSign = ArticleBody(paragraphs: ["The annual rate moved to -3%."], byline: "Editor",
+                                      headline: "Outlook", lead: "The annual rate moved to +3%.")
+        precondition(changedSign?.repeatsLead == false)
+        print("Passed original quote order, punctuation, numeric signs, lead matching and full translation input.")
         let badLicense = payload.merging(["licenseURL":"https://unknown.invalid/terms"]) { _, new in new }
         let renamed = payload.merging(["license":"Public domain"]) { _, new in new }
         for malformed: Any in [badLicense, renamed, "invalid", ["byline":123]] {
@@ -176,6 +195,21 @@ extension ReaderChecks {
         precondition(showing.alternate?.publishedAt == stamp && fromBBC.byline == "Reporter")
         precondition(showing.sections[0] == [second.title] && showing.sections[1] == [bbc["title"]!]+english)
         precondition(showing.coverage == original.coverage && fromBBC.license == nil && fromBBC.licenseURL == nil)
+        let overlapping = try media(["body": "BBC News · Source date\nExcerpt.\n\nSecond publisher\nSeparate summary."])
+        let filtered = ReadingText(overlapping, article: fromBBC)
+        precondition(filtered.coverage == original.coverage)
+        precondition(filtered.translationBody == ([bbc["title"]!] + english).joined(separator: "\n\n"))
+        let longText = (0..<275).map { "Report paragraph \($0). " + String(repeating: "a", count: 100) + "." }
+        guard case .ready(let longArticle) = global.result(try output(longText)) else { preconditionFailure() }
+        let longRead = ReadingText(front, article: longArticle)
+        precondition(longRead.paragraphs == longText && longRead.translationBody.hasSuffix(longText.last!))
+        precondition(longRead.sections.first?.suffix(longText.count).elementsEqual(longText) == true)
+        let longChinese = (1...90).map { String($0) + String(repeating: "新", count: 900) + "。" }
+        guard case .ready(let complete) = global.result(try output(longChinese)) else { preconditionFailure() }
+        precondition(complete.paragraphs == longChinese)
+        let oversized = longChinese + longChinese.prefix(10)
+        guard case .unavailable = global.result(try output(Array(oversized))) else { preconditionFailure() }
+        print("Passed original and translation content through the last paragraph, CJK size limits and alternate credits.")
         let saved = String(decoding: try JSONEncoder().encode(second), as:UTF8.self)
         precondition(!saved.contains(english[0]) && !saved.contains("Reporter"))
         print("Passed primary restriction, first alternate, actual byline and URL, separate language and no body persistence.")

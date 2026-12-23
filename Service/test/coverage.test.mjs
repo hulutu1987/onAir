@@ -133,6 +133,24 @@ test('page checks never send HTML or text to the collector and reject teasers, w
     await parse(html(content,'Home page')),await parse(html(),{'X-Robots-Tag':'nosnippet'}),
     await parse(html(),{},302),await parse(html(),{},403),await parse(html().slice(0,-20))])assert.equal(result,null)
 })
+test('the detached reader keeps all sections of one article and validates the ending before attribution',async()=>{
+  const page=primaryPage(fixture()[0])
+  const intro=Array.from({length:5},(_,i)=>'Paragraph '+i+' covers the latest interest rate decision. The central bank released its revised economic projections alongside the minutes from the meeting.')
+  const closing='The vote was unanimous.'
+  const credit='Source: Monetary Policy Committee'
+  const read=(last,extra='')=>{
+    const section=lines=>'<section itemprop="articleBody">'+lines.map(s=>'<p>'+s+'</p>').join('')+'</section>'
+    const html='<html><body><article><h1>'+page.title+'</h1>'+section(intro.slice(0,2))+
+      '<aside>Related stories</aside>'+section(intro.slice(2))+section([last])+extra+section([credit])+'</article></body></html>'
+    return probe(page,async()=>new Response(html,{headers:{'Content-Type':'text/html'}}))
+  }
+  assert.deepEqual(await read(closing),{paragraphs:7,characters:[...intro,closing,credit].join('').length})
+  const table='<table><tr><td>Change</td><td>+1.2%</td><td>0</td></tr></table>'
+  const withTable=await read(closing,'<section itemprop="articleBody">'+table+'</section>')
+  assert.deepEqual(withTable,{paragraphs:8,characters:[...intro,closing,'Change | +1.2% | 0',credit].join('').length})
+  for(const suffix of ['The vote was…','Sign in to continue reading','The vote was inconclusive'])
+    assert.equal(await read(suffix),null)
+})
 test('the article heading overrides stale social metadata for changed amounts, direction and negation',async()=>{
   const page=primaryPage(fixture()[0])
   const content=Array.from({length:5},(_,n)=>'<p>Section '+n+' covers the committee decision. Market participants are still reading the announcement and the new forecast released at the meeting this evening.</p>').join('')

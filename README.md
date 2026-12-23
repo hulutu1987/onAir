@@ -8,7 +8,7 @@
 
 ## What you can run
 
-- **Read.** Browse original covers with credits, timestamps, related coverage and linked video. Switch between the original and a device translation where supported. A story that cannot be read in full keeps its summary and publisher link.
+- **Read.** Open a headline for the full article, credited images, related coverage and video. Use **Show original** to switch back from a device translation. When the publisher’s page is unavailable, the app can show a report matched to the same event from another outlet. It identifies the source of the text and links to both publishers. If no complete report is available, you can open the publisher’s page from the summary.
 - **Follow.** Choose interests, filter the text wire and set quiet hours. The ranking service uses recency, geography, independent coverage, trends and reader feedback.
 - **Report.** Write short, medium or long reports with photos or video, save drafts and export credited images and PDFs. The hosted service handles creator verification, comments, ratings, reports and moderation.
 - **Sync.** Pair devices to share saved stories, drafts, preferences and account state across platforms. Host the collector, ranking service, community API and web reader under your own accounts.

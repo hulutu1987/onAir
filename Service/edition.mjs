@@ -7,7 +7,7 @@ import {publicationTime} from './feeds/publication.mjs'
 import {screenWire,publicWire} from './feeds/wire.mjs'
 import {uniqueCovers} from './feeds/covers.mjs'
 import {readCover} from './safety.mjs'
-import {validReadingSources,reference} from './feeds/reading.mjs'
+import {validReadingSources,reference,localReadingSources} from './feeds/reading.mjs'
 import {validText} from './feeds/text.mjs'
 import {Buffer} from 'node:buffer'
 
@@ -86,5 +86,7 @@ export async function collectEdition(publishedAtById=new Map(),lastFailureAt=nul
       if(!prior || Date.parse(time)<Date.parse(prior)) publishedAtById.set(id,time)
     }})
   const bulletins=await screenWire(candidates,previousWire)
-  return formatEdition({stories,bulletins,lastAttemptAt,updatedAt:iso(),feedCount,lastFailureAt})
+  const updatedAt=iso()
+  const items=localReadingSources(stories,candidates,Date.parse(updatedAt))
+  return formatEdition({stories:items,bulletins,lastAttemptAt,updatedAt,feedCount,lastFailureAt})
 }

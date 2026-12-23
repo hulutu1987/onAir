@@ -71,31 +71,36 @@ struct ArticleBody: Hashable {
     let repeatsLead: Bool
     let alternate: ReportAddress?
 
-    private static func normalized(_ value: String) -> String {
-        value.lowercased().filter { $0.isLetter || $0.isNumber }
+    private static func collapseSpaces(_ value: String) -> String {
+        value.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 
-    init?(paragraphs: [String], byline: String, headline: String, lead: String,
+    init?(paragraphs: [String], byline: String, headline: String, lead: String, source: String = "",
           license: String? = nil, licenseURL: URL? = nil, alternate: ReportAddress? = nil) {
+        // Match the extractor's UTF-16 budget including paragraph separators.
+        // Counting UTF-8 bytes instead loses otherwise valid long CJK stories.
         guard (1...360).contains(paragraphs.count), byline.count <= 300,
-              paragraphs.reduce(0, { $0 + $1.utf8.count }) <= 192_000 else { return nil }
-        let title = Self.normalized(headline)
-        let summary = Self.normalized(lead)
+              paragraphs.reduce(paragraphs.count - 1, { $0 + $1.utf16.count }) <= 90_000 else { return nil }
+        let credit = Self.collapseSpaces(byline)
+        let headers = [Self.collapseSpaces(headline), credit, Self.collapseSpaces(source)]
         var output = [String]()
-        var previous = ""
         for raw in paragraphs {
-            let line = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-            guard line.count <= 8_192 else { return nil }
-            let key = Self.normalized(line)
-            guard !key.isEmpty, key != previous, key != title, key != summary else { continue }
-            previous = key
+            let line = Self.collapseSpaces(raw)
+            guard line.utf16.count <= 8_192 else { return nil }
+            // Punctuation, case and position matter in quotes and market figures.
+            guard !line.isEmpty, line != output.last else { continue }
+            if output.isEmpty && headers.contains(line) { continue }
             output.append(line)
         }
         guard !output.isEmpty else { return nil }
-        let opening = Self.normalized(output.prefix(2).joined())
-        repeatsLead = summary.count >= 12 && opening.contains(summary)
+        // Suppress a duplicate preview, never the publisher's actual paragraph.
+        let summary = Self.collapseSpaces(lead).lowercased()
+            .replacingOccurrences(of: #"\s*(?:…|\.{3})$"#, with: "", options: .regularExpression)
+        let opening = output.prefix(3).map { $0.lowercased() }
+        repeatsLead = opening.contains(summary)
+            || (summary.utf16.count >= 20 && opening.joined(separator: " ").hasPrefix(summary))
         self.paragraphs = output
-        self.byline = byline.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        self.byline = credit
         self.license = license
         self.licenseURL = licenseURL
         self.alternate = alternate
@@ -238,7 +243,7 @@ struct PublisherPage: Hashable, Sendable {
         lead = story.brief
         if let copy = story.fullText, let license = copy.terms(for: story) {
             licensed = ArticleBody(paragraphs: copy.paragraphs, byline: copy.byline, headline: story.title,
-                                   lead: story.brief, license: copy.license, licenseURL: license)
+                                   lead: story.brief, source: story.source, license: copy.license, licenseURL: license)
         } else { licensed = nil }
     }
 
@@ -274,7 +279,7 @@ struct PublisherPage: Hashable, Sendable {
             let paragraphs: [String]?
             let byline: String?
         }
-        guard json.utf8.count <= 240_000,
+        guard json.utf8.count <= 512_000,
               let read = try? JSONDecoder().decode(Output.self, from: Data(json.utf8)) else { return .unavailable }
         if read.status == "restricted" { return .restricted }
         let address = report ?? primary
@@ -283,7 +288,8 @@ struct PublisherPage: Hashable, Sendable {
               original || alternatives.contains(address),
               !requiresFullReport || Self.complete(paragraphs),
               let article = ArticleBody(paragraphs: paragraphs, byline: read.byline ?? "", headline: address.title,
-                                        lead: original ? lead : "", alternate: original ? nil : address)
+                                        lead: original ? lead : "", source: address.source,
+                                        alternate: original ? nil : address)
         else { return .unavailable }
         return .ready(article)
     }
@@ -314,12 +320,23 @@ struct ReadingText: Hashable {
         paragraphs = article?.paragraphs ?? []
         coverage =
             story.format == nil && !story.body.isEmpty
-            ? story.body.components(separatedBy: "\n\n").map { block in
+            ? story.body.components(separatedBy: "\n\n").compactMap { block in
                 let parts = block.split(separator: "\n", maxSplits: 1)
-                return Excerpt(
-                    credit: parts.count == 2 ? String(parts[0]) : nil,
-                    text: String(parts.last ?? ""))
+                let credit = parts.count == 2 ? String(parts[0]) : nil
+                if let source = article?.alternate?.source,
+                   credit?.components(separatedBy: " · ").first == source { return nil }
+                return Excerpt(credit: credit, text: String(parts.last ?? ""))
             } : []
+    }
+
+    /// The system translator should receive the same report the reader sees.
+    /// Related summaries are a fallback only when there is no article.
+    var translationBody: String {
+        let title = alternate?.title
+        var parts = [lead, body].filter { !$0.isEmpty }
+        if let title, title != headline { parts.append(title) }
+        parts += paragraphs.isEmpty ? coverage.map(\.text) : paragraphs
+        return parts.joined(separator: "\n\n")
     }
 
     /// Detect the language of the headline together with its lead. Other

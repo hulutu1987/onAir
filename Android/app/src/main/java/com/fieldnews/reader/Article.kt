@@ -490,8 +490,10 @@ private fun ArticleReading(vm: NewsVM, story: JSONObject, picker: Boolean,
     val format = story.str("format")
     val title = story.str("title")
     val directory = remember(context) { PublisherReader.directory(context) }
-    val publisher = remember(story, vm.publicEdition, vm.hiddenMedia) {
-        if (vm.publicEdition) PublisherArticle.from(story, directory, hidden = vm.hiddenMedia) else null
+    // Local and hosted collectors use identical publisher IDs and review fields.
+    // Permalink routing must not decide whether a verified article can be read.
+    val publisher = remember(story, directory, vm.hiddenMedia) {
+        PublisherArticle.from(story, directory, hidden = vm.hiddenMedia)
     }
     var attempt by remember(publisher) { mutableIntStateOf(0) }
     var page by remember(publisher, attempt) {
@@ -540,7 +542,7 @@ private fun ArticleReading(vm: NewsVM, story: JSONObject, picker: Boolean,
     }
     val result = reading.value
     val active = result.text.isNotEmpty() && !original
-    fun translated(text: String): String = if (active) result.text[text] ?: text else text
+    fun translated(text: String): String = result.display(text, original)
 
     LaunchedEffect(reading) {
         if (!automatic && request == 0) return@LaunchedEffect
@@ -703,9 +705,10 @@ private fun ArticleReading(vm: NewsVM, story: JSONObject, picker: Boolean,
                         else "Looking for the full story…")
                 }
                 ArticleRead.Restricted ->
-                    SmallNote("Read the complete story on " + publisher.source + ". Access may require a subscription.")
+                    SmallNote("Continue reading on " + publisher.source + ". Access may require a subscription.")
                 ArticleRead.Unavailable -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Full text is unavailable here.", Modifier.weight(1f), color = Muted, fontSize = 14.sp)
+                    Text("The full article couldn’t load. Open the publisher’s page or retry.",
+                        Modifier.weight(1f).testTag("article.unavailable"), color = Muted, fontSize = 14.sp)
                     TextButton(onClick = { attempt++ }, modifier = Modifier.testTag("article.retry")) {
                         Text("Try again", color = Signal)
                     }

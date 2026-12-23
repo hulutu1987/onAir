@@ -137,6 +137,14 @@ class StoryTranslationTest {
         assertEquals("Translated Other", results.last().text["Other"])
     }
 
+    @Test fun showingTheOriginalRestoresAllParagraphsDuringPartialTranslation() {
+        val source = listOf("The rate was -3.5%.", "Second paragraph.", "The rate was -3.5%.", "Last paragraph.")
+        val progress = StoryTranslation(text = mapOf(source[0] to "变化率为 -3.5%。", source[1] to " "), loading = true)
+        assertEquals(listOf("变化率为 -3.5%。", source[1], "变化率为 -3.5%。", source.last()),
+            source.map { progress.display(it, original = false) })
+        assertEquals(source, source.map { progress.display(it, original = true) })
+    }
+
     @Test fun originalDoesNotGetASpuriousTranslationLabel() = runBlocking {
         var state = StoryTranslation()
         translateSections(listOf("新闻"), listOf("Unknown"), "zh", false,
