@@ -4,6 +4,8 @@
 
 [简体中文](README.zh-CN.md) · [Download source ZIP](https://github.com/hulutu1987/onAir/archive/refs/heads/main.zip) · [Self-hosting](Service/SELF_HOSTING.md) · [MIT license](LICENSE)
 
+**Recommendations adapted from [X’s open-source algorithm](https://github.com/xai-org/x-algorithm).** onAir uses its own weights for saves, ratings, reposts, comments and reports to order Interests and select important alerts. [See the weights and privacy controls](docs/recommendations.md).
+
 ![onAir — The world in 10 headlines](docs/onair.png)
 
 ## What you can run
@@ -14,6 +16,41 @@
 - **Sync.** Pair devices to share saved stories, drafts, preferences and account state across platforms. Host the collector, ranking service, community API and web reader under your own accounts.
 
 The default mobile endpoints end in `.invalid`. A fresh build never connects to the maintainer’s account service. The repository contains the applications, backend, deployment tooling and tests. You provide live sources, hosting and any credentials required by the features you enable.
+
+## Inside onAir
+
+Captured on a Pixel 9a. Select any screenshot to open it at full size.
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/top-ten.png"><img src="docs/screenshots/top-ten.png" width="100%" alt="Trending headlines with a credited cover image"></a><br>
+      <strong>Top 10</strong>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/live.png"><img src="docs/screenshots/live.png" width="100%" alt="The live news timeline with topic filters"></a><br>
+      <strong>24h Live</strong>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/topics.png"><img src="docs/screenshots/topics.png" width="100%" alt="Choose which topics to follow"></a><br>
+      <strong>Interests</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/translation.png"><img src="docs/screenshots/translation.png" width="100%" alt="A report translated into Chinese with the Show original button"></a><br>
+      <strong>Translate</strong>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/ratings.png"><img src="docs/screenshots/ratings.png" width="100%" alt="Voice comments and a 1 to 10 rating scale"></a><br>
+      <strong>Ratings</strong>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/editor.png"><img src="docs/screenshots/editor.png" width="100%" alt="Report templates, topic menu and writing tools"></a><br>
+      <strong>Editor</strong>
+    </td>
+  </tr>
+</table>
 
 ## Try it locally
 

@@ -198,7 +198,12 @@ class NewsVM(private val app:Application):AndroidViewModel(app) {
         restore()
     }
     private fun scoped(key:String) = if(base==service.community) "reader-"+storageKey.keyDigest()+"-"+key else key
+    private var libraryRanking = LibraryRanking()
+    internal var supportsPersonalizedNews by mutableStateOf(false)
+        private set
     private fun restoreLibrary() {
+        libraryRanking = LibraryRanking()
+        supportsPersonalizedNews = false
         val hostedAccount=base==service.community
         val original=hostedAccount && storageKey==(service.legacy ?: base)
         val legacy=original && !prefs.contains("migrated-reader")
@@ -229,6 +234,12 @@ class NewsVM(private val app:Application):AndroidViewModel(app) {
     private fun applyLibrary(snapshot:JSONObject) {
         val edit=prefs.edit()
         val settings=snapshot.getJSONObject("settings")
+        val personalization = snapshot.accountPersonalization()
+        supportsPersonalizedNews = personalization != null
+        if (personalization != null && !settings.has("personalizedNews")) {
+            flags["personalizedNews"] = personalization
+            edit.remove(scoped("personalizedNews"))
+        }
         for(key in readerSettings) {
             if(!settings.has(key)) continue
             val value=settings.getBoolean(key)
@@ -246,12 +257,18 @@ class NewsVM(private val app:Application):AndroidViewModel(app) {
         DevicePush.remember(app,storageKey,alerts,interests,snapshot.getLong("revision"))
         bookmarks=snapshot.getJSONArray("bookmarks").objects().mapNotNull { it.readerStory() }.distinctBy {it.str("id")}
         edit.putString(savedKey,JSONArray(bookmarks).toString()).apply()
+        if (community && !readOnly && libraryRanking.needsRefresh(snapshot)) {
+            // Invalidate a conditional request that started before the account edit.
+            serial++
+            refresh()
+        }
     }
     internal fun retryLibrary() {
         if(community && online) library?.retryNow() else refresh()
     }
     fun pref(key:String,default:Boolean=true)=flags[key] ?: prefs.getBoolean(key,default)
     fun setPref(key:String,value:Boolean) {
+        if (key == "personalizedNews" && !supportsPersonalizedNews) return
         flags[key]=value
         val accountSetting=key in readerSettings
         prefs.edit().putBoolean(if(accountSetting) scoped(key) else key,value).apply()
@@ -721,7 +738,8 @@ class NewsVM(private val app:Application):AndroidViewModel(app) {
                 val byID=items.associateBy {it.str("id")}
                 if(community && !usedCloud) {
                     DevicePush.attach(app,storageKey,reader.str("id"),alerts,interests)
-                    library?.feed(feed.optLong("libraryRevision",-1L))
+                    libraryRanking.feedRevision = feed.optLong("libraryRevision", -1L)
+                    library?.feed(libraryRanking.feedRevision)
                 }
                 else if(!usedCloud) {
                     bookmarks=bookmarks.mapNotNull {byID[it.str("id")] ?: it.takeIf {old->old.ownerId().isBlank()}}

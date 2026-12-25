@@ -103,6 +103,7 @@ struct ReaderChecks {
         print("Passed cloud snapshot, explicit clear, draft metadata, UTF-16 bounds and photo digest checks.")
         try await checkRouting()
         try await checkPublisherReading()
+        try checkPersonalization()
         try checkNotifications()
         try checkLiveEdition()
         try checkPostSources()
@@ -244,6 +245,31 @@ struct ReaderChecks {
         print("Passed 16 topics, prior 10- and 14-topic preferences, draft and interest round trips, and topic-specific alerts.")
     }
 
+    @MainActor
+    static func checkPersonalization() throws {
+        let key = RankingInputs.key
+        precondition(key == "personalizedNews" && !LibrarySync.deviceSettingKeys.contains(key))
+        let old = try JSONDecoder().decode(LibrarySnapshot.self, from: Data(
+            #"{"revision":12,"settings":{},"bookmarks":[],"draftVersion":0,"history":[]}"#.utf8))
+        precondition(RankingInputs(old).enabled && old.settings[key] == nil && old.supportsPersonalizedNews == nil)
+        precondition(!RankingInputs.enabled(old.settings, inFlight: false))
+        precondition(RankingInputs.enabled(old.settings, pending: true, inFlight: false))
+        func snapshot(_ settings: [String: Bool], topics: [String]? = nil, saved: [Story] = []) -> LibrarySnapshot {
+            LibrarySnapshot(revision: 13, topics: topics, push: WirePushPreferences(), settings: settings,
+                            supportsPersonalizedNews: true, bookmarks: saved, draftVersion: 1, draft: nil, history: [])
+        }
+        let disabled = try JSONDecoder().decode(LibrarySnapshot.self, from: JSONEncoder().encode(snapshot([key: false])))
+        let optOut = RankingInputs(disabled), enabled = RankingInputs(old)
+        precondition(disabled.supportsPersonalizedNews == true && !optOut.enabled && optOut != enabled)
+        precondition(RankingInputs(snapshot([key: true, "autoRefresh": false], topics: newsTopics)) == enabled)
+        let save = try original(), another = try original(["id": "post-3"])
+        precondition(RankingInputs(snapshot([:], saved: [save])) != enabled)
+        precondition(RankingInputs(snapshot([:], saved: [save, another])) != RankingInputs(snapshot([:], saved: [another, save])))
+        precondition(RankingInputs(snapshot([:], topics: [])) != enabled)
+        precondition(RankingInputs(snapshot([key: false], topics: [], saved: [save])) == optOut)
+        print("Passed account personalization defaults, explicit opt-out, edits during sync and ranking changes.")
+    }
+
     static func checkRanking() throws {
         func row(_ id: String, age: Double, rank: Int?, version: Int = 3, markets: Int, sources: Int) throws -> Story {
             var fields: [String: Any] = [
@@ -264,6 +290,10 @@ struct ReaderChecks {
         let world = LiveEdition.home(stories: rows, topIDs: topIDs, preferEnglish: false, now: now)
         precondition(english.map(\.id) == [first.id, next.id, global.id])
         precondition(world.map(\.id) == [next.id, global.id, first.id])
+        for preferEnglish in [true, false] {
+            let reranked = LiveEdition.home(stories: rows.reversed(), topIDs: topIDs, preferEnglish: preferEnglish, now: now)
+            precondition(reranked.map(\.id) == (preferEnglish ? english : world).map(\.id))
+        }
         precondition(first.ranking?.trendLabel == "Search · 3 markets")
         precondition(expired.ranking?.trendLabel == "Search · 1 market")
         precondition(next.ranking?.trendLabel == "2 sources")
@@ -483,6 +513,10 @@ struct ReaderChecks {
         precondition(notice.id == id && notice.canPresent(to: "reader", preferences: prefs, interests: ["科技"], now: now))
         precondition(!notice.canPresent(to: "other", preferences: prefs, interests: ["科技"], now: now))
         precondition(!notice.canPresent(to: "reader", preferences: prefs, interests: ["科技"], now: now.addingTimeInterval(61)))
+        payload["recommendAlert"] = "false"
+        precondition(WireNotice(payload) == nil)
+        payload["priority"] = "breaking"
+        precondition(WireNotice(payload) != nil)
         payload["id"] = "https://example.org"
         precondition(WireNotice(payload) == nil)
         payload["priority"] = "test"
@@ -506,6 +540,20 @@ struct ReaderChecks {
         diff.markDelivered(alert.id)
         alert.priority = "breaking"
         precondition(incoming(alert).isEmpty)
+        diff = ForegroundWireDiff()
+        var muted = item("excluded-important", 20)
+        muted.priority = "important"
+        muted.recommendAlert = false
+        let decoded = try decoder.decode(WireItem.self, from: JSONEncoder().encode(muted))
+        precondition(decoded.important && decoded.recommendAlert == false)
+        precondition(WireEntry.timeline([decoded], fallback: [], now: now).count == 1)
+        precondition(incoming(nil).isEmpty && incoming(decoded).isEmpty)
+        muted.recommendAlert = true
+        precondition(incoming(muted).isEmpty)
+        muted.recommendAlert = false
+        muted.priority = "breaking"
+        precondition(incoming(muted).count == 1)
+        print("Passed local important alert filtering, timeline preservation, no replay and breaking escalation.")
         var delayed = item("late", 900)
         delayed.priority = "important"
         precondition(incoming(delayed).isEmpty)

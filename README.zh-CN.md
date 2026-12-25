@@ -2,6 +2,8 @@
 
 [English](README.md) · [免费下载完整源码](https://github.com/hulutu1987/onAir/archive/refs/heads/main.zip) · [自部署指南](Service/SELF_HOSTING.md) · [MIT 许可证](LICENSE)
 
+**已融入 [X 开源推荐算法](https://github.com/xai-org/x-algorithm)的多行为评分和来源多样性机制。** onAir 根据收藏、评分、转发、评论和举报调整兴趣页排序与重点快讯推送。可在设置中关闭个性化。[查看权重和隐私说明](docs/recommendations.md#中文说明)。
+
 ![onAir 全球十大头条](docs/onair.png)
 
 onAir 包含原生 iOS 和 Android 客户端、新闻采集与排名、账号与社区服务、新闻分享网站。可以下载后自行修改和部署。默认界面为英文，支持在设备能力允许时切换翻译与原文。
@@ -10,6 +12,41 @@ onAir 包含原生 iOS 和 Android 客户端、新闻采集与排名、账号与
 - 24h Live 提供可按类别筛选的文字快讯。用户可设置兴趣、推送和免打扰时间。
 - 创作者有短、中、长三种稿件模板，可以编辑图片、上传视频和同步草稿。读者可评论、评分、举报或导出带署名的图片和 PDF。
 - 通过设备配对同步账号、兴趣、收藏和草稿。运营者自行管理审核、客服和数据。
+
+## 功能截图
+
+以下画面均截自 Pixel 9a 真机，点击任意截图可查看原图。
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/top-ten.png"><img src="docs/screenshots/top-ten.png" width="100%" alt="带媒体署名和封面的热门报道"></a><br>
+      <strong>十大头条</strong>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/live.png"><img src="docs/screenshots/live.png" width="100%" alt="可按类别筛选的滚动新闻时间线"></a><br>
+      <strong>滚动快讯</strong>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/topics.png"><img src="docs/screenshots/topics.png" width="100%" alt="勾选想要关注的新闻类别"></a><br>
+      <strong>兴趣选择</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/translation.png"><img src="docs/screenshots/translation.png" width="100%" alt="中文译文和切回原文的按钮"></a><br>
+      <strong>AI 翻译</strong>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/ratings.png"><img src="docs/screenshots/ratings.png" width="100%" alt="语音评论和 1 到 10 分的报道评分"></a><br>
+      <strong>评论评分</strong>
+    </td>
+    <td align="center" width="33%">
+      <a href="docs/screenshots/editor.png"><img src="docs/screenshots/editor.png" width="100%" alt="稿件模板、分类菜单和写作工具"></a><br>
+      <strong>投稿编辑</strong>
+    </td>
+  </tr>
+</table>
 
 ## 先在本机试用
 

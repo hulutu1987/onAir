@@ -33,6 +33,12 @@ class LiveWireTest {
         assertTrue(wireEdition(raw.wireItems(), emptyList(), now.plusSeconds(86_401)).isEmpty())
     }
 
+    @Test fun suppressedImportantAlertStillAppearsOnLiveWire() {
+        val row = bulletin(1).put("priority", "important").put("recommendAlert", false)
+        val entry = wireEdition(feed(row).wireItems(), emptyList(), now).single()
+        assertEquals(WirePriority.Important, entry.priority)
+    }
+
     @Test fun selectedTopicsSurviveNewArrivalsAndDoNotModifyCachedWire() {
         assertEquals(topics.keys, liveTopicOrder.toSet())
         assertEquals(16, liveTopicOrder.size)

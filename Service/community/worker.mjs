@@ -8,6 +8,7 @@ import {route,json} from '../routes.mjs'
 import {check,RequestError,withImages} from './inputs.mjs'
 import {moderate} from './moderation.mjs'
 import {Accounts} from './accounts.mjs'
+import {recommendationVersion} from './recommendations.mjs'
 import {Library} from './library.mjs'
 import {PushQueue} from './push.mjs'
 import {Providers} from './providers.mjs'
@@ -269,7 +270,7 @@ export class Community extends DurableObject {
         await json(req)
         return result(store.session())
       }
-      if(method==='GET'&&path==='/health')return result({ok:true,updatedAt:store.updatedAt,revision:store.revision})
+      if(method==='GET'&&path==='/health')return result({ok:true,recommendations:recommendationVersion,updatedAt:store.updatedAt,revision:store.revision})
       const media=/^\/media\/([\w-]{1,80})$/.exec(path)
       if(media&&method==='GET'){
         const id=media[1],approved=id.startsWith('safe-')

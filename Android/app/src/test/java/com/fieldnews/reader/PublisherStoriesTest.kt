@@ -20,6 +20,22 @@ class PublisherStoriesTest {
         .put("editionStatus", JSONObject().put("lastSuccessAt", now.toString()))
         .put("stories", JSONArray(rows.toList())).put("wire", JSONArray(rows.toList()))
 
+    @Test fun interestFiltersRetainAccountOrderAndBothHomeEditionsKeepTheirOwnRanks() {
+        val global = (1..12).map { number ->
+            media("https://www.bbc.co.uk/news/articles/story$number")
+                .put("englishRank", 13 - number).put("topic", if (number % 2 == 0) "科技" else "金融")
+        }
+        val account = global.drop(6) + global.take(6)
+        val rows = edition(*account.toTypedArray()).readerStories()
+        assertEquals(account, rows.interestRows(topics.keys, "All", "All sources"))
+        assertEquals(account.filter { it.str("topic") == "科技" },
+            rows.interestRows(setOf("科技", "金融"), "科技", "Publishers"))
+        assertTrue(rows.interestRows(setOf("科技"), "金融", "All sources").isEmpty())
+        val ids = global.take(10).map { it.str("id") }
+        assertEquals(global.take(10), edition(rows, ids, false))
+        assertEquals(global.reversed().take(10), edition(rows, ids, true))
+    }
+
     @Test fun onlyLivePublisherRowsWithMatchingIdentitiesReachFeedAndWire() {
         val story = media()
         assertEquals("feed-98141545750262974977aa4d", story.str("id"))

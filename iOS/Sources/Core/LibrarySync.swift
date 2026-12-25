@@ -53,10 +53,30 @@ struct LibrarySnapshot: Codable {
     let topics: [String]?
     let push: WirePushPreferences?
     let settings: [String: Bool]
+    var supportsPersonalizedNews: Bool? = nil
     let bookmarks: [Story]
     let draftVersion: Int
     let draft: LibraryDraft?
     let history: [DraftBackup]
+}
+
+/// Compare only confirmed inputs. Draft edits, quiet hours and other reading
+/// preferences must not cause another feed download.
+struct RankingInputs: Equatable {
+    static let key = "personalizedNews"
+    let enabled: Bool
+    private let topics: Set<String>
+    private let bookmarks: [String] // A re-save can move an older story into the recent window.
+
+    static func enabled(_ settings: [String: Bool], pending: Bool? = nil, inFlight: Bool? = nil) -> Bool {
+        pending ?? inFlight ?? settings[key] ?? true
+    }
+
+    init(_ snapshot: LibrarySnapshot) {
+        enabled = Self.enabled(snapshot.settings)
+        topics = enabled ? selectedNewsTopics(snapshot.topics) : []
+        bookmarks = enabled ? snapshot.bookmarks.map(\.id) : []
+    }
 }
 
 private struct DraftWrite: Codable {
@@ -145,7 +165,9 @@ final class LibrarySync {
     enum Status: String {
         case local = "Saved on device", syncing = "Syncing…", synced = "Synced", failed = "Retry"
     }
-    static let settingKeys = ["preferEnglish", "autoRefresh", "autoTranslate", "showComments", "enableVoice", "showShareTools"]
+    // Only these device preferences predate account sync. Personalization
+    // lives in the account journal and is sent only after an explicit edit.
+    static let deviceSettingKeys = ["preferEnglish", "autoRefresh", "autoTranslate", "showComments", "enableVoice", "showShareTools"]
 
     private weak var store: NewsStore?
     private let api: NewsAPI
@@ -153,6 +175,8 @@ final class LibrarySync {
     private let file: URL
     private let deviceID: String
     private var journal: LibraryJournal
+    private(set) var supportsPersonalizedNews = false
+    private var confirmedRanking: RankingInputs?
     private var ready = false
     private var active = true
     private var saving = 0
@@ -168,6 +192,20 @@ final class LibrarySync {
     var draftVersion: Int { journal.draftVersion }
     var push: WirePushPreferences {
         journal.pending.push ?? journal.flight?.push ?? journal.push ?? WirePushPreferences()
+    }
+    var personalizedNews: Bool {
+        get {
+            RankingInputs.enabled(journal.settings, pending: journal.pending.settings[RankingInputs.key],
+                                  inFlight: journal.flight?.settings[RankingInputs.key])
+        }
+        set {
+            guard active, !applying, supportsPersonalizedNews, newValue != personalizedNews else { return }
+            journal.pending.settings[RankingInputs.key] = newValue
+            edited()
+        }
+    }
+    var personalizationPending: Bool {
+        journal.pending.settings[RankingInputs.key] != nil || journal.flight?.settings[RankingInputs.key] != nil
     }
     var pushPending: Bool { journal.pending.push != nil || journal.flight?.push != nil }
     var hasSnapshot: Bool { journal.revision != nil }
@@ -191,7 +229,7 @@ final class LibrarySync {
         if let topics = defaults.stringArray(forKey: "topics") {
             defaults.set(topics, forKey: "newsmanPreviousTopics")
         }
-        let settings = settingKeys.reduce(into: [String: Bool]()) { result, key in
+        let settings = deviceSettingKeys.reduce(into: [String: Bool]()) { result, key in
             if let value = defaults.object(forKey: key) as? Bool { result[key] = value }
         }
         defaults.set(settings, forKey: "newsmanPreviousSettings")
@@ -272,7 +310,7 @@ final class LibrarySync {
     }
 
     func setSetting(_ key: String, _ value: Bool) {
-        guard !applying, Self.settingKeys.contains(key) else { return }
+        guard !applying, Self.deviceSettingKeys.contains(key) else { return }
         journal.pending.settings[key] = value
         edited()
     }
@@ -412,7 +450,8 @@ final class LibrarySync {
             if snapshot.topics == nil, journal.pending.topics == nil {
                 initial.topics = journal.topics.map { $0.filter(newsTopics.contains) }
             }
-            for (key, value) in journal.settings where snapshot.settings[key] == nil && journal.pending.settings[key] == nil {
+            for (key, value) in journal.settings where Self.deviceSettingKeys.contains(key)
+                && snapshot.settings[key] == nil && journal.pending.settings[key] == nil {
                 initial.settings[key] = value
             }
             let recorded = Set((snapshot.bookmarks + journal.pending.add).map(\.id) + journal.pending.remove)
@@ -518,6 +557,12 @@ final class LibrarySync {
         journal.history = snapshot.history
         try persist()
         install(journal.overlay(snapshot.bookmarks))
+        supportsPersonalizedNews = snapshot.supportsPersonalizedNews == true
+        let ranking = RankingInputs(snapshot)
+        if supportsPersonalizedNews, ranking != confirmedRanking {
+            confirmedRanking = ranking
+            store?.refreshRankedFeed(after: snapshot.revision)
+        }
         if replaced && generation == editGeneration { remoteChange += 1 }
     }
 

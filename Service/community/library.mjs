@@ -5,7 +5,7 @@ import {pushPreferences} from './push.mjs'
 import {ownedClip} from '../videos.mjs'
 import {articleID} from '../feeds/parse.mjs'
 
-const preferenceKeys=new Set(['preferEnglish','autoRefresh','autoTranslate','showComments','enableVoice','showShareTools'])
+const preferenceKeys=new Set(['preferEnglish','autoRefresh','autoTranslate','showComments','enableVoice','showShareTools','personalizedNews'])
 const patchKeys=new Set(['operationID','deviceID','topics','settings','push','add','remove','draft','baseDraftVersion','migrate'])
 const uuid=/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i
 const hashPattern=/^[a-f0-9]{64}$/
@@ -44,6 +44,11 @@ export function setupLibrary(db){
       owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       id TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(owner,id)
     ) STRICT;
+    CREATE INDEX IF NOT EXISTS recent_saved ON library_saved(owner,position DESC);
+    CREATE INDEX IF NOT EXISTS recent_rated ON nm_ratings(userID,updatedAt DESC);
+    CREATE INDEX IF NOT EXISTS recent_discussed ON comments(userID,createdAt DESC);
+    CREATE INDEX IF NOT EXISTS recent_reported ON reports(userID,reportedAt DESC);
+    CREATE INDEX IF NOT EXISTS recent_reposted ON stories(owner,publishedAt DESC) WHERE kind='repost' AND removed=0;
     CREATE INDEX IF NOT EXISTS library_op_order ON library_operations(owner,revision);
   `)
   if(!db.prepare('PRAGMA table_info(library_state)').all().some(col=>col.name==='push'))
@@ -109,12 +114,12 @@ export class Library {
   }
   snapshot(user){
     const row=this.db.prepare('SELECT * FROM library_state WHERE owner=?').get(user)
-    if(!row)return {revision:0,topics:null,settings:{},bookmarks:[],draftVersion:0,draft:null,history:[]}
+    if(!row)return {supportsPersonalizedNews:true,revision:0,topics:null,settings:{},bookmarks:[],draftVersion:0,draft:null,history:[]}
     const saved=this.db.prepare(`SELECT l.storyID, CASE WHEN s.id IS NULL THEN l.archive END AS archive
       FROM library_saved l LEFT JOIN stories s ON s.id=l.storyID WHERE l.owner=? ORDER BY l.position DESC`).all(user)
     const visible=this.store.savedStories(user,saved.map(x=>x.storyID))
     const bookmarks=saved.map(s=>visible.get(s.storyID)??(s.archive&&parse(s.archive))).filter(Boolean)
-    return {revision:row.revision,...(row.push ? {push:parse(row.push)} : {}),topics:parse(row.topics),settings:parse(row.settings),
+    return {supportsPersonalizedNews:true,revision:row.revision,...(row.push ? {push:parse(row.push)} : {}),topics:parse(row.topics),settings:parse(row.settings),
       bookmarks,draftVersion:row.draftVersion,draft:parse(row.draft),history:this.history(user)}
   }
   upload(user,hash,data){

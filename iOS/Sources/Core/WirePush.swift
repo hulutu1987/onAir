@@ -46,6 +46,8 @@ struct WireNotice: Equatable, Sendable {
               let account = fields["account"] as? String, !account.isEmpty,
               let priority = fields["priority"] as? String,
               ["test", "breaking", "important"].contains(priority) else { return nil }
+        if priority == "important",
+           fields["recommendAlert"] as? Bool == false || fields["recommendAlert"] as? String == "false" { return nil }
         self.account = account
         self.priority = priority
         self.topic = fields["topic"] as? String ?? ""
@@ -86,6 +88,9 @@ struct ForegroundWireDiff {
             let level = item.report.breaking ? 2 : (item.report.important ? 1 : 0)
             history[item.id] = (max(old?.level ?? 0, level), old?.published ?? item.date)
             guard started, level > (old?.level ?? 0), !delivered.contains(item.id) else { return false }
+            // A server-suppressed important item stays visible in Live. Remember
+            // its level so a settings change cannot replay it as a new alert.
+            guard item.report.breaking || item.report.recommendAlert != false else { return false }
             return age < ((old != nil && item.report.breaking) ? 90 * 60 : 15 * 60)
         }.sorted { $0.report.breaking && !$1.report.breaking }
     }

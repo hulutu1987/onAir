@@ -56,6 +56,15 @@ class WireAlertsTest {
         assertNull(select(data + ("priority" to "normal")))
     }
 
+    @Test fun recommendationOnlySuppressesImportantAlertsAndCannotOverrideUserChoices() {
+        val suppressed = data + ("recommendAlert" to "false")
+        assertNull(select(suppressed))
+        assertNotNull(select(suppressed + ("priority" to "breaking")))
+        assertNull(select(data + ("recommendAlert" to "true"), WireAlerts(important = false)))
+        assertNull(select(data + ("recommendAlert" to "true"), interests = emptySet()))
+        assertNull(select(data + ("recommendAlert" to "true"), WireAlerts(quiet = true), zone = "Asia/Shanghai"))
+    }
+
     @Test fun newTopicsRoundTripWithoutChangingEarlierAlertSelections() {
         val added = setOf("政治","金融","游戏","加密币","娱乐","动漫")
         val previous = topics.keys - added

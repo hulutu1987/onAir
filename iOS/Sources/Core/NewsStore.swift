@@ -31,6 +31,7 @@ final class NewsStore {
     var videoSubmitted = false
     var notice: Notice?
     @ObservationIgnored private var feedValidator: CommunityValidator?
+    @ObservationIgnored private var feedLibraryRevision: Int?
     var me = Reader.guest { didSet { feedValidator = nil } }
     var platforms = [NetworkSource]()
     var online: Bool?
@@ -247,7 +248,7 @@ final class NewsStore {
                 return item
             }, wire: wireItems, top: topIDs, updated: updated,
             editionOrigin: editionOrigin, editionStatus: editionStatus, syncedAt: syncedAt,
-            cloudVersion: cloudVersion, platforms: platforms)
+            cloudVersion: cloudVersion, platforms: platforms, libraryScope: api.community ? libraryKey : nil)
         do {
             try JSONEncoder().encode(record).write(
                 to: cache, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -267,6 +268,8 @@ final class NewsStore {
         let syncedAt: Date?
         let cloudVersion: String?
         let platforms: [NetworkSource]?
+        // A cached story order may now reflect someone's interests.
+        let libraryScope: String?
     }
 
     init() {
@@ -305,6 +308,7 @@ final class NewsStore {
         profileRefresh = nil
         liveConnected = false
         serverRevision = nil
+        feedLibraryRevision = nil
         accountExpired = false
         library?.stop()
         library = nil
@@ -347,6 +351,7 @@ final class NewsStore {
         wire = []
         updated = nil
         if caching, let data = try? Data(contentsOf: cache), let record = try? decoder.decode(Cache.self, from: data),
+            record.libraryScope == nil || record.libraryScope == libraryKey,
             record.server == server, record.cloudVersion == nil ? !cloudOnly : (cloudOnly || api.automaticCloud)
         {
             if record.editionOrigin == "live" {
@@ -497,7 +502,7 @@ final class NewsStore {
         let selected = selectedNewsTopics(topics)
         if interests != selected { interests = selected }
         preferEnglish = settings["preferEnglish"] ?? true
-        for key in LibrarySync.settingKeys where key != "preferEnglish" {
+        for key in LibrarySync.deviceSettingKeys where key != "preferEnglish" {
             let value = settings[key] ?? true
             if UserDefaults.standard.object(forKey: key) as? Bool != value {
                 UserDefaults.standard.set(value, forKey: key)
@@ -697,6 +702,7 @@ final class NewsStore {
             }
             cloudVersion = version
             serverRevision = feed.revision
+            feedLibraryRevision = feed.libraryRevision
             client.readOnly = readOnly
             online = true
             lastError = ""
@@ -803,7 +809,20 @@ final class NewsStore {
             }
             return
         }
+        scheduleFeedReload()
+    }
+
+    // Both library writes and changes from another device arrive here after
+    // acceptance. Ignore a snapshot already reflected in the current feed.
+    func refreshRankedFeed(after libraryRevision: Int) {
+        guard syncKey != nil, (feedLibraryRevision ?? -1) < libraryRevision else { return }
+        revision += 1 // Discard an older request even if it finishes before the debounce.
+        scheduleFeedReload()
+    }
+
+    private func scheduleFeedReload() {
         guard liveRefresh == nil else { return }
+        let client = api
         liveRefresh = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
             guard let self, client === self.api else { return }

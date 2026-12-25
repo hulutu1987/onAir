@@ -37,6 +37,14 @@ struct AppSettings: View {
                 Toggle("Auto-translate stories", isOn: store.setting($translate, "autoTranslate")).accessibilityIdentifier("settings.translation")
                 LabeledContent("Device language", value: language)
                 Toggle("Refresh news every minute", isOn: store.setting($refresh, "autoRefresh"))
+                if let library = store.library, store.syncKey != nil, store.online == true, library.supportsPersonalizedNews {
+                    @Bindable var account = library
+                    Toggle("Personalize news", isOn: $account.personalizedNews)
+                        .accessibilityIdentifier("settings.personalizedNews")
+                    Text("onAir uses your saves, ratings, comments, reposts and reports to rank Interests and select important alerts. It doesn’t track reading history or change breaking alerts, topic settings or quiet hours.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if library.personalizationPending { LibraryStatus(library: library) }
+                }
             } header: {
                 Text("Reading")
             } footer: {

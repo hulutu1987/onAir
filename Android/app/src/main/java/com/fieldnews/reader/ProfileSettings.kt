@@ -92,6 +92,14 @@ internal fun ProfileSettings(vm: NewsVM, notifications: () -> Unit) {
         AccountSwitch(if(vm.community) "Refresh news automatically" else "Refresh every minute", vm.pref("autoRefresh"), "settings.refresh") {
             vm.setPref("autoRefresh", it)
         }
+        if (vm.community && vm.online && !vm.readOnly && vm.supportsPersonalizedNews) {
+            AccountDivider()
+            AccountSwitch("Personalize news", vm.pref("personalizedNews"), "settings.personalizedNews") {
+                vm.setPref("personalizedNews", it)
+            }
+            AccountNote("onAir uses your saves, ratings, comments, reposts and reports to rank Interests and select important alerts. It doesn’t track reading history or change breaking alerts, topic settings or quiet hours.",
+                Modifier.padding(bottom = 8.dp))
+        }
     }
     AccountSection("Community",
         "Only recordings you choose to post are uploaded. Safety checks and source notices stay on for everyone.") {

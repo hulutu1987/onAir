@@ -28,6 +28,30 @@ export class Fetcher extends DurableObject {
   }
 }
 
+// Each API verifies the committed edition and deduplicates its own alerts.
+// Give it time for both origin checks, but leave retries to the next tick.
+async function notify(env,binding,{updatedAt,publication}) {
+  const target=env[binding]
+  if(!target)return
+  let timer
+  try {
+    const accepted=await Promise.race([
+      target.published(updatedAt,publication),
+      new Promise(resolve=>{timer=setTimeout(resolve,20_000,false)})
+    ])
+    if(!accepted)console.warn('onAir edition deferred',binding)
+  } catch {console.warn('onAir edition unavailable',binding)}
+  finally {clearTimeout(timer)}
+}
+
+async function replicate(env,{updatedAt,publication,newPhotos}) {
+  if(!env.DISTRIBUTION)return
+  try {
+    const count=await env.DISTRIBUTION.sync(updatedAt,publication,newPhotos)
+    if(count<6)console.warn('onAir replicas ready',count)
+  } catch {console.warn('onAir replication deferred')}
+}
+
 export class Publisher extends DurableObject {
   async tick(role) {
     location(role)
@@ -54,21 +78,14 @@ export class Publisher extends DurableObject {
       })
       const check=(pages,n)=>namespace.get(namespace.idFromName(role+'-'+n),location(role)).checkPages(pages)
       const result=await run({env:this.env,role,request,check,storage:this.ctx.storage,trigger})
-      // Never roll back an already published edition if alert delivery is slow.
-      // A standby tick can repeat the same timestamp safely.
-      if(result?.updatedAt&&['published','fresh','waiting'].includes(result.status)&&this.env.ALERTS){
-        try{
-          const accepted=await this.env.ALERTS.published(result.updatedAt,result.publication)
-          if(!accepted)console.warn('newsman edition notification deferred')
-        }catch{console.warn('newsman edition notification unavailable')}
-      }
-      // Fan-out is downstream of the Firebase commit and notification.
-      // A standby observation repairs missing regions without re-publishing.
-      if(result?.updatedAt&&['published','fresh','waiting'].includes(result.status)&&this.env.DISTRIBUTION){
-        try{
-          const count=await this.env.DISTRIBUTION.sync(result.updatedAt,result.publication,result.newPhotos)
-          if(count<6)console.warn('onAir replicas ready',count)
-        }catch{console.warn('onAir replication deferred')}
+      // Forward only committed editions. Start all recipients independently.
+      // A standby tick can replay the timestamp without republishing the body.
+      if(result?.updatedAt&&['published','fresh','waiting'].includes(result.status)){
+        await Promise.all([
+          notify(this.env,'ALERTS',result),
+          notify(this.env,'STORE_ALERTS',result),
+          replicate(this.env,result)
+        ])
       }
       console.log('newsman',role,trigger,'complete')
     } catch (error) {

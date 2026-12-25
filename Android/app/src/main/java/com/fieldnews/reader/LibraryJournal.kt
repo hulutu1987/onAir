@@ -6,7 +6,33 @@ import java.security.MessageDigest
 import java.util.UUID
 
 internal val readerSettings = listOf("preferEnglish", "autoRefresh", "autoTranslate",
-    "showComments", "enableVoice", "showShareTools")
+    "showComments", "enableVoice", "showShareTools", "personalizedNews")
+
+// A missing preference means enabled. A missing capability means that sending
+// the preference would block the entire outbox on an older service.
+internal fun JSONObject.accountPersonalization(): Boolean? =
+    if (opt("supportsPersonalizedNews") == true) getJSONObject("settings").optBoolean("personalizedNews", true)
+    else null
+
+// Compare acknowledged snapshots, not optimistic UI values. A library edit can
+// change the account order without advancing the public news revision.
+internal class LibraryRanking {
+    private data class Inputs(val enabled: Boolean, val topics: Set<String>, val bookmarks: List<String>)
+    private var previous: Inputs? = null
+    var feedRevision = -1L
+
+    fun needsRefresh(snapshot: JSONObject): Boolean {
+        val enabled = snapshot.accountPersonalization() ?: return false
+        val selected = snapshot.optJSONArray("topics")
+        val current = if (enabled) Inputs(true,
+            selected?.let { ids -> (0 until ids.length()).map { ids.getString(it) }.toSet() } ?: topics.keys,
+            snapshot.getJSONArray("bookmarks").objects().map { it.str("id") })
+        else Inputs(false, emptySet(), emptyList())
+        val changed = previous != current
+        previous = current
+        return changed && snapshot.getLong("revision") > feedRevision
+    }
+}
 
 private const val hexDigits = "0123456789abcdef"
 internal fun ByteArray.libraryHash(): String = buildString(64) {
@@ -120,6 +146,9 @@ internal class LibraryJournal(private val state: JSONObject = JSONObject()) {
         }
         if (localTopics != null && snapshot.isNull("topics") && !pending.has("topics")) legacy.interests(localTopics)
         for ((key, value) in localSettings) {
+            // This account-only choice did not exist before sync. Only explicit edits
+            // can send it, so a legacy server never receives it in a migration.
+            if (key == "personalizedNews") continue
             if (snapshot.optJSONObject("settings")?.has(key) != true &&
                 pending.optJSONObject("settings")?.has(key) != true) legacy.setting(key, value)
         }

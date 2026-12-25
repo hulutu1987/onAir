@@ -50,6 +50,10 @@ internal fun from(story:JSONObject,source:String)=when(source) {
     "Creators" -> story.ownerId().isNotBlank()
     else -> story.matchesPlatform(source)
 }
+// Filtering is stable. The account feed already contains the server's order.
+internal fun List<JSONObject>.interestRows(chosen: Set<String>, active: String, source: String) =
+    filter { it.str("topic") in chosen && (active == "All" || active == it.str("topic")) && from(it, source) }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun Library(vm:NewsVM,page:String,go:(String)->Unit,back:()->Unit) {
     var term by rememberSaveable { mutableStateOf("") }
@@ -62,7 +66,7 @@ internal fun from(story:JSONObject,source:String)=when(source) {
         "search" -> (vm.news+vm.bookmarks).distinctBy {it.str("id")}.filter {matches(it,term.trim())}
         "posts" -> vm.news.filter { reader.isNotBlank() && it.ownerId()==reader }
         "saved" -> vm.bookmarks
-        else -> vm.news.filter { it.str("topic") in chosen && (active=="All" || active==it.str("topic")) && from(it,source) }
+        else -> vm.news.interestRows(chosen, active, source)
     }}
     val covers=remember(rows) { rows.visibleCovers() }
     Column(Modifier.widthIn(max=750.dp).fillMaxSize()) {

@@ -325,6 +325,7 @@ struct WireItem: Codable {
     }
     var voice: Voice? = nil
     var priority: String? = nil
+    var recommendAlert: Bool? = nil
     var breaking: Bool { voice == nil && priority == "breaking" }
     var brief: String {
         summary == title ? "" : DistributionPolicy.brief(summary, source: source)

@@ -64,6 +64,7 @@ internal data class WireAlert(
             if (account.keyDigest() != ownerHash) return null
             val id = data["id"]?.takeIf(wireAlertID::matches) ?: return null
             val priority = data["priority"]?.takeIf { it in listOf("important", "breaking", "test") } ?: return null
+            if (priority == "important" && data["recommendAlert"] == "false") return null
             val category = data["topic"]?.takeIf { it in topics } ?: return null
             val expiry = runCatching { Instant.parse(data["expiresAt"]) }.getOrNull() ?: return null
             if (now >= expiry) return null

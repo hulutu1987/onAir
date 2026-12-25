@@ -1,9 +1,10 @@
 import {createHash, randomUUID} from 'node:crypto'
 import {check, topics} from '../fields.mjs'
+import {preferences,importantAlerts,alertWindow} from './recommendations.mjs'
 import {publicationTime} from '../feeds/publication.mjs'
 
 const minute = 60_000
-const fresh = 15 * minute
+const fresh = alertWindow
 const breakingWindow = 90 * minute
 const lifetime = 5 * minute
 const backoff = [15_000, 45_000, 90_000]
@@ -164,6 +165,7 @@ export class PushQueue {
       const insert = db.prepare(`INSERT INTO push_jobs(device, story, level, expiry, due) VALUES(?,?,?,?,?)
         ON CONFLICT(device,story) DO UPDATE SET level=excluded.level, expiry=excluded.expiry, due=excluded.due, attempts=0
         WHERE push_jobs.due IS NOT NULL AND push_jobs.lease IS NULL AND push_jobs.level<excluded.level`)
+      const choices = new Map()
       let devices, queued = 0
       // The caller supplies a complete, validated, screened edition.
       for (const item of wire) {
@@ -186,7 +188,19 @@ export class PushQueue {
         for (const device of devices) {
           if (!upgraded && device.joined > published) continue
           const expiry = deadline(device, item, now, end)
-          if (expiry > now && insert.run(device.id, id, level, expiry, now).changes) queued++
+          if (expiry <= now) continue
+          if (level === 1) {
+            // One decision per account, shared across linked devices. The
+            // per-device deadline above always takes precedence.
+            if (!choices.has(device.owner)) {
+              const profile = preferences(db, device.owner, now)
+              choices.set(device.owner, profile && importantAlerts(wire, profile, now,
+                this.store.hiddenWireIDs(device.owner)))
+            }
+            const selected = choices.get(device.owner)
+            if (selected && !selected.has(id)) continue
+          }
+          if (insert.run(device.id, id, level, expiry, now).changes) queued++
         }
       }
       // Withdrawal cancels retry attempts, but retain a tombstone to prevent

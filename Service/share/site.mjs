@@ -24,7 +24,7 @@ const deletion=`<h2>What deletion removes</h2>
 <p>A change to an aggregate rating can take another ranking cycle to appear. Deletion cannot recall downloaded files, screenshots, messages sent to other apps or previews cached by other services. On offline devices, clear local app data to remove remaining copies.</p>`
 
 const privacy=`
-<p class="updated">Updated <time datetime="2026-12-23">23 December 2026</time></p>
+<p class="updated">Updated <time datetime="2026-12-25">25 December 2026</time></p>
 <div class="jump"><a href="#information">Information we use</a><a href="#review">AI review</a><a href="#retention">Retention</a><a href="/delete-account">Delete account</a></div>
 <h2 id="information">Information we use</h2>
 <p>This policy covers the onAir app and its public pages. Use our <a href="/support">contact form</a> for a privacy question, to request a copy of your information or to correct it.</p>
@@ -32,6 +32,7 @@ const privacy=`
 <li><strong>Reading and sync.</strong> The app uses an account ID and session credentials to recognize your account across linked devices. Bookmarks, interests, drafts, draft media and settings can sync to the account service. A synced draft stays private until you submit it for review.</li>
 <li><strong>Creator profile.</strong> To publish or repost, creators submit their real name, portrait and an email address or phone number. Reviewers use this information to verify the creator. The approved name and portrait accompany posts. Contact details are visible to the account holder and authorized reviewers.</li>
 <li><strong>Participation.</strong> We process your submissions, comments, voice recordings and transcripts, edits, votes and ratings to display discussions, calculate points and improve ranking. Reports, blocks, the country you select for a story or local review, and moderation decisions help enforce the <a href="/terms">community rules</a>.</li>
+<li><strong>Personalized news.</strong> By default, onAir uses up to 30 days of your bookmarks, ratings, reposts, comment activity and reports on reviewed media to order Interests and select important alerts. For bookmarks we use the article date. This ranking runs on our servers without reading comment text or sending your activity to X or xAI. Turn off <strong>Personalize news</strong> in the latest app’s Settings on any linked device to return to topic-based delivery. Turning it off keeps your original actions and notification controls.</li>
 <li><strong>Notifications.</strong> If enabled, the app sends the platform, device registration token, installation identifier, time zone and preferences needed to deliver alerts through Apple Push Notification service or Firebase Cloud Messaging. Headlines can appear on your lock screen. Turn alerts off in onAir or in system settings.</li>
 <li><strong>Support and security.</strong> Our forms send your email, request type and message to support. Network providers process IP addresses and request details to route traffic, select a nearby news server and prevent abuse. The forms use a daily IP-based digest for rate limiting.</li>
 </ul>

@@ -18,6 +18,40 @@ class LibraryJournalTest {
         .put("bookmarks",JSONArray(listOf(book(1)))).put("topics",JSONArray(listOf("体育")))
         .put("settings",JSONObject().put("showComments",false))
 
+    @Test fun personalizationIsAccountScopedAndNeverSeededByMigration() {
+        val remote = snapshot(7)
+        assertNull(remote.accountPersonalization())
+        val journal = LibraryJournal()
+        journal.migrate(remote, emptyList(), null, null, mapOf("personalizedNews" to true))
+        assertNull(journal.freeze(device))
+        remote.put("supportsPersonalizedNews", true)
+        assertEquals(true, remote.accountPersonalization())
+        journal.setting("personalizedNews", false)
+        val patch = requireNotNull(LibraryJournal(JSONObject(journal.toString())).freeze(device))
+        assertFalse(patch.has("migrate") || patch.has("topics") || patch.has("push"))
+        assertEquals(1, patch.getJSONObject("settings").length())
+        assertFalse(patch.getJSONObject("settings").getBoolean("personalizedNews"))
+        remote.getJSONObject("settings").put("personalizedNews", false)
+        assertEquals(false, remote.accountPersonalization())
+    }
+
+    @Test fun rankingRefreshesOnConfirmedLocalAndLinkedDeviceChangesOnly() {
+        val rank = LibraryRanking().apply { feedRevision = 7 }
+        fun library(revision: Long) = snapshot(revision).put("supportsPersonalizedNews", true)
+        assertFalse(rank.needsRefresh(snapshot(7)))
+        assertFalse(rank.needsRefresh(library(7)))
+        assertFalse(rank.needsRefresh(library(8).put("draft", manuscript("Draft").libraryDocument())))
+        assertTrue(rank.needsRefresh(library(9).put("bookmarks", JSONArray().put(book(2)))))
+        assertTrue(rank.needsRefresh(library(10).put("bookmarks", JSONArray().put(book(2))).put("topics", JSONArray())))
+        val disabled = library(11)
+        disabled.getJSONObject("settings").put("personalizedNews", false)
+        assertTrue(rank.needsRefresh(disabled))
+        assertFalse(rank.needsRefresh(disabled.put("revision",12).put("bookmarks", JSONArray())))
+        assertTrue(rank.needsRefresh(library(13)))
+        rank.feedRevision = 14
+        assertFalse(rank.needsRefresh(disabled.put("revision",14)))
+    }
+
     @Test fun libraryNotificationsDoNotRequireNewerPublicNews() {
         val change = requireNotNull(CommunityEvent.parse("""{"type":"change","kind":"library","revision":6,"libraryRevision":17}"""))
         assertEquals(CommunityEvent.Update.None, change.updateAfter(6))
