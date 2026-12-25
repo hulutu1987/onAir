@@ -1,12 +1,60 @@
-# onAir
+<p align="center">
+  <a href="iOS/Resources/Assets.xcassets/AppIcon.appiconset/icon.png"><img src="docs/logo.png" width="96" height="96" alt="onAir eagle app icon"></a>
+</p>
+<h1 align="center">onAir</h1>
+<p align="center">Ten global headlines, a 24-hour wire and a personal feed for iOS and Android.</p>
+<p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="docs/screenshots/README.md">Screenshot guide</a> · <a href="https://github.com/hulutu1987/onAir/archive/refs/heads/main.zip">Download source</a> · <a href="Service/SELF_HOSTING.md">Self-hosting</a> · <a href="docs/recommendations.md">X algorithm</a></p>
 
-**A self-hosted news reader with native iOS and Android apps.** Follow ten headlines, switch to a topic-filtered 24-hour wire and open the reporting behind each story.
+## Inside onAir
 
-[简体中文](README.zh-CN.md) · [Download source ZIP](https://github.com/hulutu1987/onAir/archive/refs/heads/main.zip) · [Self-hosting](Service/SELF_HOSTING.md) · [MIT license](LICENSE)
+Captured on Pixel 9a and iPhone. Select a screen for the full-size image.
+
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/top-ten.png"><img src="docs/screenshots/top-ten.png" width="100%" alt="Android · Pixel 9a · Top 10"></a><br>
+      <strong>Top 10</strong>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/live.png"><img src="docs/screenshots/live.png" width="100%" alt="Android · Pixel 9a · 24h Live"></a><br>
+      <strong>24h Live</strong>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/translation.png"><img src="docs/screenshots/translation.png" width="100%" alt="Android · Pixel 9a · Translation"></a><br>
+      <strong>Translation</strong>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/iphone-topics.png"><img src="docs/screenshots/iphone-topics.png" width="100%" alt="iOS · iPhone · Choose topics"></a><br>
+      <strong>Choose topics</strong>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/iphone-interests.png"><img src="docs/screenshots/iphone-interests.png" width="100%" alt="iOS · iPhone · Your feed"></a><br>
+      <strong>Your feed</strong>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/iphone-live.png"><img src="docs/screenshots/iphone-live.png" width="100%" alt="iOS · iPhone · Live filters"></a><br>
+      <strong>Live filters</strong>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/topics.png"><img src="docs/screenshots/topics.png" width="100%" alt="Android · Pixel 9a · Interests"></a><br>
+      <strong>Interests</strong>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/ratings.png"><img src="docs/screenshots/ratings.png" width="100%" alt="Android · Pixel 9a · Ratings"></a><br>
+      <strong>Ratings</strong>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/editor.png"><img src="docs/screenshots/editor.png" width="100%" alt="Android · Pixel 9a · Editor"></a><br>
+      <strong>Editor</strong>
+    </td>
+  </tr>
+</table>
 
 **Recommendations adapted from [X’s open-source algorithm](https://github.com/xai-org/x-algorithm).** onAir uses its own weights for saves, ratings, reposts, comments and reports to order Interests and select important alerts. [See the weights and privacy controls](docs/recommendations.md).
-
-![onAir — The world in 10 headlines](docs/onair.png)
 
 ## What you can run
 
@@ -16,41 +64,6 @@
 - **Sync.** Pair devices to share saved stories, drafts, preferences and account state across platforms. Host the collector, ranking service, community API and web reader under your own accounts.
 
 The default mobile endpoints end in `.invalid`. A fresh build never connects to the maintainer’s account service. The repository contains the applications, backend, deployment tooling and tests. You provide live sources, hosting and any credentials required by the features you enable.
-
-## Inside onAir
-
-Captured on a Pixel 9a. Select any screenshot to open it at full size.
-
-<table>
-  <tr>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/top-ten.png"><img src="docs/screenshots/top-ten.png" width="100%" alt="Trending headlines with a credited cover image"></a><br>
-      <strong>Top 10</strong>
-    </td>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/live.png"><img src="docs/screenshots/live.png" width="100%" alt="The live news timeline with topic filters"></a><br>
-      <strong>24h Live</strong>
-    </td>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/topics.png"><img src="docs/screenshots/topics.png" width="100%" alt="Choose which topics to follow"></a><br>
-      <strong>Interests</strong>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/translation.png"><img src="docs/screenshots/translation.png" width="100%" alt="A report translated into Chinese with the Show original button"></a><br>
-      <strong>Translate</strong>
-    </td>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/ratings.png"><img src="docs/screenshots/ratings.png" width="100%" alt="Voice comments and a 1 to 10 rating scale"></a><br>
-      <strong>Ratings</strong>
-    </td>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/editor.png"><img src="docs/screenshots/editor.png" width="100%" alt="Report templates, topic menu and writing tools"></a><br>
-      <strong>Editor</strong>
-    </td>
-  </tr>
-</table>
 
 ## Try it locally
 

@@ -1,10 +1,62 @@
-# onAir 全球新闻聚合
+<p align="center">
+  <a href="iOS/Resources/Assets.xcassets/AppIcon.appiconset/icon.png"><img src="docs/logo.png" width="96" height="96" alt="onAir 老鹰图标"></a>
+</p>
+<h1 align="center">onAir 全球新闻聚合</h1>
+<p align="center">浏览全球十大头条，按兴趣追踪快讯。支持 iPhone 和安卓，可自行部署。</p>
+<p align="center"><a href="README.md">English</a> · <a href="docs/screenshots/README.md">图文使用指南</a> · <a href="https://github.com/hulutu1987/onAir/archive/refs/heads/main.zip">下载源码</a> · <a href="Service/SELF_HOSTING.md">自部署</a> · <a href="docs/recommendations.md#中文说明">X 算法融入</a></p>
 
-[English](README.md) · [免费下载完整源码](https://github.com/hulutu1987/onAir/archive/refs/heads/main.zip) · [自部署指南](Service/SELF_HOSTING.md) · [MIT 许可证](LICENSE)
+## 功能截图
 
-**已融入 [X 开源推荐算法](https://github.com/xai-org/x-algorithm)的多行为评分和来源多样性机制。** onAir 根据收藏、评分、转发、评论和举报调整兴趣页排序与重点快讯推送。可在设置中关闭个性化。[查看权重和隐私说明](docs/recommendations.md#中文说明)。
+以下为 Pixel 9a 和 iPhone 真机画面，点击截图可查看大图。
 
-![onAir 全球十大头条](docs/onair.png)
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/top-ten.png"><img src="docs/screenshots/top-ten.png" width="100%" alt="Android · Pixel 9a · 十大头条"></a><br>
+      <strong>十大头条</strong>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/live.png"><img src="docs/screenshots/live.png" width="100%" alt="Android · Pixel 9a · 滚动快讯"></a><br>
+      <strong>滚动快讯</strong>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/translation.png"><img src="docs/screenshots/translation.png" width="100%" alt="Android · Pixel 9a · 翻译与原文"></a><br>
+      <strong>翻译与原文</strong>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/iphone-topics.png"><img src="docs/screenshots/iphone-topics.png" width="100%" alt="iOS · iPhone · 选择兴趣"></a><br>
+      <strong>选择兴趣</strong>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/iphone-interests.png"><img src="docs/screenshots/iphone-interests.png" width="100%" alt="iOS · iPhone · 个性化推荐"></a><br>
+      <strong>个性化推荐</strong>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/iphone-live.png"><img src="docs/screenshots/iphone-live.png" width="100%" alt="iOS · iPhone · 快讯筛选"></a><br>
+      <strong>快讯筛选</strong>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/topics.png"><img src="docs/screenshots/topics.png" width="100%" alt="Android · Pixel 9a · 兴趣订阅"></a><br>
+      <strong>兴趣订阅</strong>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/ratings.png"><img src="docs/screenshots/ratings.png" width="100%" alt="Android · Pixel 9a · 评论与评分"></a><br>
+      <strong>评论与评分</strong>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <a href="docs/screenshots/editor.png"><img src="docs/screenshots/editor.png" width="100%" alt="Android · Pixel 9a · 创作编辑"></a><br>
+      <strong>创作编辑</strong>
+    </td>
+  </tr>
+</table>
+
+**融入 [X 开源推荐算法](https://github.com/xai-org/x-algorithm)。** onAir 根据收藏、评分、转发、评论和举报调整兴趣页与重点快讯。可以在设置中关闭个性化。[查看权重和隐私说明](docs/recommendations.md#中文说明)。
+
+## 主要功能
 
 onAir 包含原生 iOS 和 Android 客户端、新闻采集与排名、账号与社区服务、新闻分享网站。可以下载后自行修改和部署。默认界面为英文，支持在设备能力允许时切换翻译与原文。
 
@@ -12,41 +64,6 @@ onAir 包含原生 iOS 和 Android 客户端、新闻采集与排名、账号与
 - 24h Live 提供可按类别筛选的文字快讯。用户可设置兴趣、推送和免打扰时间。
 - 创作者有短、中、长三种稿件模板，可以编辑图片、上传视频和同步草稿。读者可评论、评分、举报或导出带署名的图片和 PDF。
 - 通过设备配对同步账号、兴趣、收藏和草稿。运营者自行管理审核、客服和数据。
-
-## 功能截图
-
-以下画面均截自 Pixel 9a 真机，点击任意截图可查看原图。
-
-<table>
-  <tr>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/top-ten.png"><img src="docs/screenshots/top-ten.png" width="100%" alt="带媒体署名和封面的热门报道"></a><br>
-      <strong>十大头条</strong>
-    </td>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/live.png"><img src="docs/screenshots/live.png" width="100%" alt="可按类别筛选的滚动新闻时间线"></a><br>
-      <strong>滚动快讯</strong>
-    </td>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/topics.png"><img src="docs/screenshots/topics.png" width="100%" alt="勾选想要关注的新闻类别"></a><br>
-      <strong>兴趣选择</strong>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/translation.png"><img src="docs/screenshots/translation.png" width="100%" alt="中文译文和切回原文的按钮"></a><br>
-      <strong>AI 翻译</strong>
-    </td>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/ratings.png"><img src="docs/screenshots/ratings.png" width="100%" alt="语音评论和 1 到 10 分的报道评分"></a><br>
-      <strong>评论评分</strong>
-    </td>
-    <td align="center" width="33%">
-      <a href="docs/screenshots/editor.png"><img src="docs/screenshots/editor.png" width="100%" alt="稿件模板、分类菜单和写作工具"></a><br>
-      <strong>投稿编辑</strong>
-    </td>
-  </tr>
-</table>
 
 ## 先在本机试用
 
