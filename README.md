@@ -12,43 +12,43 @@ Captured on Pixel 9a and iPhone. Select a screen for the full-size image.
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/top-ten.png"><img src="docs/screenshots/top-ten.png" width="100%" alt="Android · Pixel 9a · Top 10"></a><br>
+      <a href="docs/screenshots/top-ten.png"><img src="docs/screenshots/previews/top-ten.jpg" width="100%" alt="Android · Pixel 9a · Top 10"></a><br>
       <strong>Top 10</strong>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/live.png"><img src="docs/screenshots/live.png" width="100%" alt="Android · Pixel 9a · 24h Live"></a><br>
+      <a href="docs/screenshots/live.png"><img src="docs/screenshots/previews/live.jpg" width="100%" alt="Android · Pixel 9a · 24h Live"></a><br>
       <strong>24h Live</strong>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/translation.png"><img src="docs/screenshots/translation.png" width="100%" alt="Android · Pixel 9a · Translation"></a><br>
+      <a href="docs/screenshots/translation.png"><img src="docs/screenshots/previews/translation.jpg" width="100%" alt="Android · Pixel 9a · Translation"></a><br>
       <strong>Translation</strong>
     </td>
   </tr>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/iphone-topics.png"><img src="docs/screenshots/iphone-topics.png" width="100%" alt="iOS · iPhone · Choose topics"></a><br>
+      <a href="docs/screenshots/iphone-topics.png"><img src="docs/screenshots/previews/iphone-topics.jpg" width="100%" alt="iOS · iPhone · Choose topics"></a><br>
       <strong>Choose topics</strong>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/iphone-interests.png"><img src="docs/screenshots/iphone-interests.png" width="100%" alt="iOS · iPhone · Your feed"></a><br>
+      <a href="docs/screenshots/iphone-interests.png"><img src="docs/screenshots/previews/iphone-interests.jpg" width="100%" alt="iOS · iPhone · Your feed"></a><br>
       <strong>Your feed</strong>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/iphone-live.png"><img src="docs/screenshots/iphone-live.png" width="100%" alt="iOS · iPhone · Live filters"></a><br>
+      <a href="docs/screenshots/iphone-live.png"><img src="docs/screenshots/previews/iphone-live.jpg" width="100%" alt="iOS · iPhone · Live filters"></a><br>
       <strong>Live filters</strong>
     </td>
   </tr>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/topics.png"><img src="docs/screenshots/topics.png" width="100%" alt="Android · Pixel 9a · Interests"></a><br>
+      <a href="docs/screenshots/topics.png"><img src="docs/screenshots/previews/topics.jpg" width="100%" alt="Android · Pixel 9a · Interests"></a><br>
       <strong>Interests</strong>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/ratings.png"><img src="docs/screenshots/ratings.png" width="100%" alt="Android · Pixel 9a · Ratings"></a><br>
+      <a href="docs/screenshots/ratings.png"><img src="docs/screenshots/previews/ratings.jpg" width="100%" alt="Android · Pixel 9a · Ratings"></a><br>
       <strong>Ratings</strong>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/editor.png"><img src="docs/screenshots/editor.png" width="100%" alt="Android · Pixel 9a · Editor"></a><br>
+      <a href="docs/screenshots/editor.png"><img src="docs/screenshots/previews/editor.jpg" width="100%" alt="Android · Pixel 9a · Editor"></a><br>
       <strong>Editor</strong>
     </td>
   </tr>

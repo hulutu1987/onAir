@@ -14,7 +14,7 @@ Open **Home** and select a headline to read the report and see the credited publ
 
 在 **Home** 点开头条，阅读报道并查看媒体署名。
 
-<a href="top-ten.png"><img width="340" src="top-ten.png" alt="Pixel 9a · Top 10 · 十大头条"></a>
+<a href="top-ten.png"><img width="340" src="previews/top-ten.jpg" alt="Pixel 9a · Top 10 · 十大头条"></a>
 
 *Pixel 9a*
 
@@ -24,7 +24,7 @@ Open **24h Live** for a chronological list of headlines, sources and local publi
 
 打开 **24h Live**，按时间浏览快讯、媒体来源和当地发布时间。
 
-<a href="live.png"><img width="340" src="live.png" alt="Pixel 9a · 24h Live · 滚动快讯"></a>
+<a href="live.png"><img width="340" src="previews/live.jpg" alt="Pixel 9a · 24h Live · 滚动快讯"></a>
 
 *Pixel 9a*
 
@@ -34,7 +34,7 @@ On a translated story, tap **Show original** to check the publisher’s wording.
 
 在译文页点 **Show original**，核对报道原文。
 
-<a href="translation.png"><img width="340" src="translation.png" alt="Pixel 9a · Translation · 翻译与原文"></a>
+<a href="translation.png"><img width="340" src="previews/translation.jpg" alt="Pixel 9a · Translation · 翻译与原文"></a>
 
 *Pixel 9a*
 
@@ -44,7 +44,7 @@ In **Interests**, tap **Edit topics**, choose the subjects you follow and tap **
 
 进入 **Interests**，点 **Edit topics**，勾选想看的类别并点 **Save**。
 
-<a href="iphone-topics.png"><img width="480" src="iphone-topics.png" alt="iPhone · Choose topics · 选择兴趣"></a>
+<a href="iphone-topics.png"><img width="440" src="previews/iphone-topics.jpg" alt="iPhone · Choose topics · 选择兴趣"></a>
 
 *iPhone*
 
@@ -54,7 +54,7 @@ Select **All** to browse your chosen topics together, or tap a topic to narrow t
 
 选择 **All** 查看全部已订阅类别，也可以点单个分类筛选。图中的测试账号关注国际、财经、社会和政治。
 
-<a href="iphone-interests.png"><img width="480" src="iphone-interests.png" alt="iPhone · Your feed · 个性化推荐"></a>
+<a href="iphone-interests.png"><img width="440" src="previews/iphone-interests.jpg" alt="iPhone · Your feed · 个性化推荐"></a>
 
 *iPhone*
 
@@ -64,7 +64,7 @@ In **24h Live**, select multiple topics to follow them together. This view combi
 
 在 **24h Live** 中同时选择多个类别。图中只保留娱乐和动漫快讯。
 
-<a href="iphone-live.png"><img width="480" src="iphone-live.png" alt="iPhone · Live filters · 快讯筛选"></a>
+<a href="iphone-live.png"><img width="440" src="previews/iphone-live.jpg" alt="iPhone · Live filters · 快讯筛选"></a>
 
 *iPhone*
 
@@ -74,7 +74,7 @@ Choose the subjects to include in **Interests**. You can change the selection at
 
 选择要在 **Interests** 中显示的新闻类别，之后也可以随时调整。
 
-<a href="topics.png"><img width="340" src="topics.png" alt="Pixel 9a · Interests · 兴趣订阅"></a>
+<a href="topics.png"><img width="340" src="previews/topics.jpg" alt="Pixel 9a · Interests · 兴趣订阅"></a>
 
 *Pixel 9a*
 
@@ -84,7 +84,7 @@ Scroll to the bottom of a story to join the discussion or give the story a score
 
 在报道底部参与评论，或为新闻打出 1 到 10 分。
 
-<a href="ratings.png"><img width="340" src="ratings.png" alt="Pixel 9a · Ratings · 评论与评分"></a>
+<a href="ratings.png"><img width="340" src="previews/ratings.jpg" alt="Pixel 9a · Ratings · 评论与评分"></a>
 
 *Pixel 9a*
 
@@ -94,7 +94,7 @@ Open **Write** to choose a report length, set the topic and write a headline and
 
 打开 **Write**，选择稿件长度和分类，再填写标题与正文。
 
-<a href="editor.png"><img width="340" src="editor.png" alt="Pixel 9a · Editor · 创作编辑"></a>
+<a href="editor.png"><img width="340" src="previews/editor.jpg" alt="Pixel 9a · Editor · 创作编辑"></a>
 
 *Pixel 9a*
 

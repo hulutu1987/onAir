@@ -12,43 +12,43 @@
 <table>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/top-ten.png"><img src="docs/screenshots/top-ten.png" width="100%" alt="Android · Pixel 9a · 十大头条"></a><br>
+      <a href="docs/screenshots/top-ten.png"><img src="docs/screenshots/previews/top-ten.jpg" width="100%" alt="Android · Pixel 9a · 十大头条"></a><br>
       <strong>十大头条</strong>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/live.png"><img src="docs/screenshots/live.png" width="100%" alt="Android · Pixel 9a · 滚动快讯"></a><br>
+      <a href="docs/screenshots/live.png"><img src="docs/screenshots/previews/live.jpg" width="100%" alt="Android · Pixel 9a · 滚动快讯"></a><br>
       <strong>滚动快讯</strong>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/translation.png"><img src="docs/screenshots/translation.png" width="100%" alt="Android · Pixel 9a · 翻译与原文"></a><br>
+      <a href="docs/screenshots/translation.png"><img src="docs/screenshots/previews/translation.jpg" width="100%" alt="Android · Pixel 9a · 翻译与原文"></a><br>
       <strong>翻译与原文</strong>
     </td>
   </tr>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/iphone-topics.png"><img src="docs/screenshots/iphone-topics.png" width="100%" alt="iOS · iPhone · 选择兴趣"></a><br>
+      <a href="docs/screenshots/iphone-topics.png"><img src="docs/screenshots/previews/iphone-topics.jpg" width="100%" alt="iOS · iPhone · 选择兴趣"></a><br>
       <strong>选择兴趣</strong>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/iphone-interests.png"><img src="docs/screenshots/iphone-interests.png" width="100%" alt="iOS · iPhone · 个性化推荐"></a><br>
+      <a href="docs/screenshots/iphone-interests.png"><img src="docs/screenshots/previews/iphone-interests.jpg" width="100%" alt="iOS · iPhone · 个性化推荐"></a><br>
       <strong>个性化推荐</strong>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/iphone-live.png"><img src="docs/screenshots/iphone-live.png" width="100%" alt="iOS · iPhone · 快讯筛选"></a><br>
+      <a href="docs/screenshots/iphone-live.png"><img src="docs/screenshots/previews/iphone-live.jpg" width="100%" alt="iOS · iPhone · 快讯筛选"></a><br>
       <strong>快讯筛选</strong>
     </td>
   </tr>
   <tr>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/topics.png"><img src="docs/screenshots/topics.png" width="100%" alt="Android · Pixel 9a · 兴趣订阅"></a><br>
+      <a href="docs/screenshots/topics.png"><img src="docs/screenshots/previews/topics.jpg" width="100%" alt="Android · Pixel 9a · 兴趣订阅"></a><br>
       <strong>兴趣订阅</strong>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/ratings.png"><img src="docs/screenshots/ratings.png" width="100%" alt="Android · Pixel 9a · 评论与评分"></a><br>
+      <a href="docs/screenshots/ratings.png"><img src="docs/screenshots/previews/ratings.jpg" width="100%" alt="Android · Pixel 9a · 评论与评分"></a><br>
       <strong>评论与评分</strong>
     </td>
     <td width="33%" align="center" valign="top">
-      <a href="docs/screenshots/editor.png"><img src="docs/screenshots/editor.png" width="100%" alt="Android · Pixel 9a · 创作编辑"></a><br>
+      <a href="docs/screenshots/editor.png"><img src="docs/screenshots/previews/editor.jpg" width="100%" alt="Android · Pixel 9a · 创作编辑"></a><br>
       <strong>创作编辑</strong>
     </td>
   </tr>
