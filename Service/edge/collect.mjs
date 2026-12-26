@@ -1,6 +1,7 @@
 import {planReading} from './coverage.mjs'
 import {prepareHome,holdMs,completeFront} from './front.mjs'
 import {collectNews} from '../feeds/index.mjs'
+import {validPublishedEdition} from '../published.mjs'
 import {formatEdition} from '../edition.mjs'
 import {attachVoices} from '../feeds/voices.mjs'
 import {screenWire,addVoiceBulletins} from '../feeds/wire.mjs'
@@ -96,6 +97,9 @@ export async function collect({seen=new Map(),previousWire=[],previousHome,photo
     // external search phrases in the public feed.
     Object.defineProperty(edition,'analysis',{value:analysis.summary})
     edition.editionStatus.screening='publisher-text-and-reviewed-previews'
+    // Apply the same final check as the readers before replacing the last
+    // known-good edition. A failed batch stays out of the public channels.
+    if(!validPublishedEdition(edition))throw Error('Reader validation failed')
     return edition
   })
 }

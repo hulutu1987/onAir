@@ -30,6 +30,18 @@ internal class LibrarySync(
     private val storage = EditorStorage(app, slot)
     private val images = File(app.noBackupFilesDir, "library/"+slot.keyDigest())
     private val journal = LibraryJournal(JSONObject(prefs.getString("journal", "{}")!!))
+    val dismissedIDs get() = journal.dismissals.visible
+    suspend fun suggest(request: GemmaEdit): EditorText {
+        check(!closed && latest?.opt("gemmaEditorEnabled") == true)
+        val reply = service.libraryCall(endpoint, slot, "editor/gemma", "POST", request.payload(consent = true))
+        check(!closed)
+        return request.suggestion(reply)
+    }
+
+    fun dismiss(id: String, hide: Boolean) {
+        journal.dismissals.change(id, hide)
+        if (journal.dismissals.supported) changed() else persist()
+    }
     private var task: Job? = null
     private var retry: Job? = null
     private var connected = false
@@ -64,9 +76,14 @@ internal class LibrarySync(
         }
     }
 
-    fun feed(revision: Long) {
+    fun feed(revision: Long, feed: JSONObject) {
+        if (feed.has("dismissedIDs")) {
+            journal.dismissals.receive(feed, revision)
+            persist()
+        }
         connected = true
-        signal(revision, latest == null && task == null)
+        val upgraded = feed.opt("supportsDismissals") == true && !journal.dismissals.supported
+        signal(revision, (latest == null || upgraded) && task == null)
     }
 
     fun signal(revision: Long, force: Boolean = false) {
@@ -188,6 +205,9 @@ internal class LibrarySync(
         snapshot.getJSONObject("settings")
         snapshot.getJSONArray("bookmarks")
         snapshot.getJSONArray("history")
+        journal.dismissals.supported = snapshot.opt("supportsDismissals") == true && snapshot.optJSONArray("dismissedIDs") != null
+        journal.dismissals.receive(snapshot, snapshot.getLong("revision"))
+        persist()
         latest = snapshot
     }
 

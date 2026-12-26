@@ -177,3 +177,44 @@ test('rotation fills gaps from individually rechecked previous reports without r
   assert.ok(rows.every(r=>reading.ready(r)&&r.id!==revoked.id))
   assert.equal(rows.filter(row=>newer.some(r=>r.id===row.id)).length,5)
 })
+
+test('a readable hot story gets a cover lookup before rotation without changing the held ten or raising the budget',async()=>{
+  const batch=photoEnv(now)
+  const {items}=await prepare(stories(),batch)
+  const previous=snapshot(view(items))
+  const at=now+holdMs-60000, next=photoEnv(at,batch.state)
+  const rows=stories(1).map(row=>({...row,publishedAt:stamp(at-120000)}))
+  const hot=rows.at(-1), restricted=rows.at(-2)
+  for(const r of [hot,restricted]){
+    delete r.imageURL
+    Object.assign(r.ranking,{searchMarkets:2,trendBoost:18})
+  }
+  restricted.imageRestricted=true
+  const attach=next.attach
+  let prefetched
+  next.attach=(...args)=>{prefetched=args[4];return attach(...args)}
+  const out=await prepareHome({stories:rows,candidates:[],photos:next,previous,now:at,reading:{ready:()=>true}})
+  assert.equal(prefetched.size,3)
+  assert.ok(prefetched.has(hot.id))
+  assert.ok(!prefetched.has(restricted.id))
+  assert.equal(out.since,previous.since)
+  assert.deepEqual(out.items.filter(r=>r.ranking.home).map(r=>r.id),previous.rows.filter(r=>r.ranking.home).map(r=>r.id))
+})
+
+test('a revoked cover changes one slot even when a newer replacement arrives mid-hold',async()=>{
+  const batch=photoEnv(now)
+  const {items}=await prepare(stories(),batch)
+  const previous=snapshot(view(items))
+  const at=now+holdMs/2
+  const current={...stories()[0],date:now,imageRestricted:true}
+  const next=()=>stories(1).map(row=>({...row,publishedAt:stamp(at-5000)}))
+  const images=photoEnv(at,batch.state)
+  const changed=await prepare(next(),images,[current],previous,at)
+  const revised=snapshot(view(changed.items,Date.parse(changed.since)))
+  assert.equal(changed.since,previous.since)
+  assert.notEqual(revised.rows[0].id,previous.rows[0].id)
+  assert.deepEqual(revised.rows.slice(1),previous.rows.slice(1))
+  const stable=await prepare(next(),photoEnv(at+120000,images.state),[],revised,at+120000)
+  assert.equal(stable.since,previous.since)
+  assert.deepEqual(stable.items.slice(0,revised.rows.length),revised.rows)
+})

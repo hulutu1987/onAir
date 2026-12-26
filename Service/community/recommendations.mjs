@@ -1,13 +1,19 @@
 import {diversify, valueScore} from './x-value.mjs'
 
-export const recommendationVersion = 'onair-x-v1'
+export const recommendationVersion = 'onair-x-v2'
 const day = 86_400_000
 const publisher = name => String(name ?? '').trim().toLowerCase().replace(/^bbc (?:news|sport)$/, 'bbc')
-const actions = {save:1.6, high:1.45, repost:1.2, comment:0.35, low:-1.9, report:-2.7}
+const actions = {save:1.6, high:1.45, repost:1.2, comment:0.35, dismiss:-1.1, low:-1.9, report:-2.7}
 const interestWeights = {...actions, rank:0.60, fresh:0.35, seen:-1.1}
 const alertWeights = {...actions, fresh:0.45}
 export const alertWindow = 15 * 60_000
 
+export function dismissedIDs(db, reader) {
+  return db.prepare(`SELECT storyID FROM library_dismissed WHERE owner=?
+    ORDER BY dismissedAt DESC,rowid DESC LIMIT 1000`).all(reader).map(row => row.storyID)
+}
+
+// Keep each compound SELECT at five terms or fewer for Durable Objects.
 // Bounded account-local reads. No drafts, bookmark archives, comment text,
 // transcripts, report reasons, raw device data or client-provided source names.
 const history = `
@@ -28,14 +34,21 @@ const history = `
     UNION ALL
     SELECT * FROM (SELECT storyID, 'report', reportedAt, 1 FROM reports
       WHERE userID=$reader ORDER BY reportedAt DESC LIMIT 48)
+  ), combined AS (
+    SELECT * FROM recent
+    UNION ALL
+    SELECT * FROM (SELECT storyID, 'dismiss', dismissedAt, 1 FROM library_dismissed
+      WHERE owner=$reader AND learn=1 ORDER BY dismissedAt DESC,rowid DESC LIMIT 48)
   )
   SELECT s.id, r.action, coalesce(r.atTime,s.publishedAt) AS occurred, r.strength,
     json_extract(s.payload,'$.source') AS source, json_extract(s.payload,'$.topic') AS topic
-  FROM recent r JOIN stories s ON s.id=r.storyID
+  FROM combined r JOIN stories s ON s.id=r.storyID
   LEFT JOIN nm_adjustments a ON s.id=a.storyID
   WHERE s.kind='media' AND s.removed=0 AND a.verdict IS NOT 'no'
     AND json_extract(s.payload,'$.review.safety')='passed'
     AND json_extract(s.payload,'$.review.sourceStatus')='matched'
+    AND (r.action IN ('dismiss','report') OR NOT EXISTS
+      (SELECT 1 FROM library_dismissed WHERE storyID=s.id AND owner=$reader))
     AND (r.action='report' OR NOT EXISTS
       (SELECT 1 FROM reports WHERE storyID=s.id AND userID=$reader))`
 
@@ -48,6 +61,7 @@ function record(map, key, action, amount) {
 export function preferences(db, reader, now) {
   const state = db.prepare('SELECT settings,topics,push FROM library_state WHERE owner=?').get(reader)
   if (state && JSON.parse(state.settings).personalizedNews === false) return null
+  let dismissalsOnly = true
   const seen = new Set(), distinct = new Set(), topics = new Map(), sources = new Map()
   for (const event of db.prepare(history).all({reader})) {
     const time = typeof event.occurred === 'number' ? event.occurred : Date.parse(event.occurred)
@@ -57,6 +71,7 @@ export function preferences(db, reader, now) {
     if (distinct.has(key)) continue
     distinct.add(key)
     const signal = event.strength * 2 ** (-Math.max(0, now - time) / (7 * day))
+    if (event.action !== 'dismiss') dismissalsOnly = false
     seen.add(event.id)
     record(topics, event.topic, event.action, signal)
     record(sources, publisher(event.source), event.action, signal)
@@ -64,7 +79,7 @@ export function preferences(db, reader, now) {
   if (!seen.size) return null
   const selected = state && JSON.parse(state.topics)
   const push = state && JSON.parse(state.push)
-  return {topics, sources, seen, selected, push}
+  return {topics, sources, seen, selected, push, dismissalsOnly}
 }
 
 // Bounded affinity estimates, not raw action counts or trained probabilities.
@@ -72,7 +87,7 @@ function affinity(item, profile) {
   const topic = profile.topics.get(item.topic), source = profile.sources.get(publisher(item.source))
   const signals = {}
   for (const key of Object.keys(actions)) {
-    const topicShare = key === 'report' ? 0.15 : 0.75
+    const topicShare = key === 'report' ? 0.15 : key === 'dismiss' ? 0.55 : 0.75
     const mass = topicShare * (topic?.[key] ?? 0) + (1 - topicShare) * (source?.[key] ?? 0)
     signals[key] = mass / (1 + mass)
   }
@@ -96,13 +111,22 @@ function mixTopics(ranked, alternatives) {
   return [...front, ...ranked.filter(item => !promoted.has(item))]
 }
 
-function interests(stories, profile, now) {
+function interests(stories, profile, now, dismissed) {
   // Keep creator positions, the global and English leaderboards and the
   // unselected categories intact. Only permute already visible media slots.
-  const eligible = item => item.kind === 'media' && item.correction?.verdict !== 'no' &&
+  const eligible = item => !dismissed.has(item.id) && item.kind === 'media' && item.correction?.verdict !== 'no' &&
     item.review?.safety === 'passed' && item.review.sourceStatus === 'matched' &&
     (!profile.selected || profile.selected.includes(item.topic))
   const media = stories.filter(eligible)
+  // With only negative feedback, preserve the existing order of unrelated
+  // stories. Do not activate a whole new feed layout on the first swipe.
+  if (profile.dismissalsOnly) {
+    const demoted = media.map((item,index) => ({
+      item, position:index - 12 * actions.dismiss * affinity(item, profile).dismiss
+    })).sort((a,b) => a.position-b.position)
+    let next = 0
+    return stories.map(item => eligible(item) ? demoted[next++].item : item)
+  }
   const alternatives = new Set()
   const ranked = diversify(media.map((item, index) => {
     const signals = affinity(item, profile)
@@ -136,10 +160,10 @@ export function importantAlerts(wire, profile, now, hidden = new Set()) {
 
 export function personalize(db, reader, feed, now = Date.now()) {
   const profile = preferences(db, reader, now)
-  if (!profile) return
-  feed.stories = interests(feed.stories, profile, now)
-  if (!feed.wire) return
-  const selected = importantAlerts(feed.wire, profile, now)
-  feed.wire = feed.wire.map(item => item.priority === 'important' && !selected.has(item.id)
-    ? {...item, recommendAlert:false} : item)
+  const dismissed = new Set(feed.dismissedIDs ?? dismissedIDs(db, reader))
+  if (profile) feed.stories = interests(feed.stories, profile, now, dismissed)
+  if (!feed.wire || (!profile && !dismissed.size)) return
+  const selected = profile && importantAlerts(feed.wire, profile, now, dismissed)
+  feed.wire = feed.wire.map(item => item.priority === 'important' &&
+    (selected ? !selected.has(item.id) : dismissed.has(item.id)) ? {...item, recommendAlert:false} : item)
 }

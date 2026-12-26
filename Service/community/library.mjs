@@ -1,12 +1,13 @@
 import {Buffer} from 'node:buffer'
 import {createHash} from 'node:crypto'
 import {check,topics,formats,maxImageBytes} from '../fields.mjs'
+import {dismissedIDs} from './recommendations.mjs'
 import {pushPreferences} from './push.mjs'
 import {ownedClip} from '../videos.mjs'
 import {articleID} from '../feeds/parse.mjs'
 
 const preferenceKeys=new Set(['preferEnglish','autoRefresh','autoTranslate','showComments','enableVoice','showShareTools','personalizedNews'])
-const patchKeys=new Set(['operationID','deviceID','topics','settings','push','add','remove','draft','baseDraftVersion','migrate'])
+const patchKeys=new Set(['operationID','deviceID','topics','settings','push','add','remove','dismiss','restore','draft','baseDraftVersion','migrate'])
 const uuid=/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i
 const hashPattern=/^[a-f0-9]{64}$/
 const validID=id=>typeof id==='string'&&/^(?:feed|post|share|link)-[\w-]{1,90}$/.test(id)
@@ -26,6 +27,14 @@ export function setupLibrary(db){
       owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, storyID TEXT NOT NULL,
       position INTEGER NOT NULL, archive TEXT, PRIMARY KEY(owner, storyID)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS library_dismissed(
+      owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      storyID TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+      dismissedAt INTEGER NOT NULL, learn INTEGER NOT NULL CHECK(learn IN (0,1)),
+      PRIMARY KEY(owner,storyID)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS recent_dismissals ON library_dismissed(owner,dismissedAt DESC);
+    CREATE INDEX IF NOT EXISTS dismissed_story ON library_dismissed(storyID);
     CREATE TABLE IF NOT EXISTS library_history(
       owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, version INTEGER NOT NULL,
       updatedAt TEXT NOT NULL, draft TEXT NOT NULL, PRIMARY KEY(owner,version)
@@ -100,7 +109,8 @@ function legacy(row){
 }
 
 export class Library {
-  constructor(store){
+  constructor(store,gemmaEditorEnabled=false){
+    this.gemmaEditorEnabled=gemmaEditorEnabled
     this.store=store
     this.db=store.db
     setupLibrary(this.db)
@@ -114,12 +124,13 @@ export class Library {
   }
   snapshot(user){
     const row=this.db.prepare('SELECT * FROM library_state WHERE owner=?').get(user)
-    if(!row)return {supportsPersonalizedNews:true,revision:0,topics:null,settings:{},bookmarks:[],draftVersion:0,draft:null,history:[]}
+    const features={supportsPersonalizedNews:true,supportsDismissals:true,gemmaEditorEnabled:this.gemmaEditorEnabled}
+    if(!row)return {...features,dismissedIDs:[],revision:0,topics:null,settings:{},bookmarks:[],draftVersion:0,draft:null,history:[]}
     const saved=this.db.prepare(`SELECT l.storyID, CASE WHEN s.id IS NULL THEN l.archive END AS archive
       FROM library_saved l LEFT JOIN stories s ON s.id=l.storyID WHERE l.owner=? ORDER BY l.position DESC`).all(user)
     const visible=this.store.savedStories(user,saved.map(x=>x.storyID))
     const bookmarks=saved.map(s=>visible.get(s.storyID)??(s.archive&&parse(s.archive))).filter(Boolean)
-    return {supportsPersonalizedNews:true,revision:row.revision,...(row.push ? {push:parse(row.push)} : {}),topics:parse(row.topics),settings:parse(row.settings),
+    return {...features,dismissedIDs:dismissedIDs(this.db,user),revision:row.revision,...(row.push ? {push:parse(row.push)} : {}),topics:parse(row.topics),settings:parse(row.settings),
       bookmarks,draftVersion:row.draftVersion,draft:parse(row.draft),history:this.history(user)}
   }
   upload(user,hash,data){
@@ -175,6 +186,27 @@ export class Library {
       const archive=known?null:legacy(item)
       if(known||archive)insert.run(user,item.id,revision*1000-index,archive)
     }
+  }
+  changeDismissal(user,row,input){
+    const remove='restore' in input
+    const id=remove?input.restore:input.dismiss
+    check(!input.migrate&&remove!==('dismiss' in input)&&typeof id==='string'&&/^feed-[a-f0-9]{24}$/.test(id),
+      'Choose one media article to hide or restore.')
+    if(remove){
+      this.db.prepare('DELETE FROM library_dismissed WHERE owner=? AND storyID=?').run(user,id)
+      return
+    }
+    // Accept stale offline operations without manufacturing a signal for an
+    // unknown, unsafe, corrected or reported story. Retries never renew it.
+    const result=this.db.prepare(`INSERT OR IGNORE INTO library_dismissed(owner,storyID,dismissedAt,learn)
+      SELECT ?,s.id,?,? FROM stories s LEFT JOIN nm_adjustments a ON a.storyID=s.id
+      WHERE s.id=? AND s.kind='media' AND s.removed=0 AND a.verdict IS NOT 'no'
+        AND json_extract(s.payload,'$.review.safety')='passed'
+        AND NOT EXISTS(SELECT 1 FROM reports WHERE storyID=s.id AND userID=?)
+        AND NOT EXISTS(SELECT 1 FROM blocks WHERE blocked=s.owner AND userID=?)`)
+      .run(user,Date.now(),Number(parse(row.settings).personalizedNews!==false),id,user,user)
+    if(result.changes)this.db.prepare(`DELETE FROM library_dismissed WHERE rowid IN (
+      SELECT rowid FROM library_dismissed WHERE owner=? ORDER BY dismissedAt DESC,rowid DESC LIMIT -1 OFFSET 1000)`).run(user)
   }
   saveDraft(user,row,patch){
     const base=patch.baseDraftVersion, writer=patch.deviceID.toLowerCase(), db=this.db
@@ -236,6 +268,7 @@ export class Library {
         const prefs=pushPreferences(input.push)
         if(!input.migrate||row.push==null)row.push=encode(prefs)
       }
+      if('dismiss' in input||'restore' in input)this.changeDismissal(user,row,input)
       this.saveBookmarks(user,input,row.revision+1)
       if('draft' in input)this.saveDraft(user,row,input)
       db.prepare(`UPDATE library_state SET revision=revision+1,topics=?,settings=?,push=?,draftVersion=?,draft=?,writer=?,updatedAt=?

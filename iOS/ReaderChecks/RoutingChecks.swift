@@ -146,7 +146,14 @@ extension ReaderChecks {
         precondition(accepted.updatedAt == stamp && accepted.hiddenMediaIDs == nil)
         var withExclusions = sample
         withExclusions.hiddenMediaIDs = ["feed-" + String(repeating: "a", count: 24)]
+        withExclusions.dismissedIDs = ["feed-" + String(repeating: "b", count: 24)]
+        withExclusions.supportsDismissals = true
         let roundTrip = try JSONDecoder().decode(Feed.self, from: JSONEncoder().encode(withExclusions))
+        precondition(roundTrip.supportsDismissals == true && roundTrip.dismissedIDs == withExclusions.dismissedIDs)
+        let accountBytes = try JSONEncoder().encode(withExclusions)
+        let accountEdition = CloudNews.Edition(updatedAt: stamp, payload: String(decoding: accountBytes, as: UTF8.self),
+                                               digest: LibraryDraft.digest(accountBytes))
+        precondition((try? CloudNews.validate(accountEdition, minimum: nil, requireDigest: true)) == nil)
         precondition(roundTrip.hiddenMediaIDs == withExclusions.hiddenMediaIDs)
         let privateFeed = Feed(revision: nil, editionOrigin: "live", editionStatus: nil, platforms: nil,
                                top: [], stories: [try original()], wire: [], me: .guest, updatedAt: stamp)

@@ -268,6 +268,55 @@ struct ReaderChecks {
         precondition(RankingInputs(snapshot([:], topics: [])) != enabled)
         precondition(RankingInputs(snapshot([key: false], topics: [], saved: [save])) == optOut)
         print("Passed account personalization defaults, explicit opt-out, edits during sync and ranking changes.")
+        precondition(old.supportsDismissals == nil && old.dismissedIDs == nil && old.gemmaEditorEnabled == nil)
+        let id = "feed-0123456789abcdef01234567"
+        let first = try story(["kind": "media", "id": id])
+        let second = try story(["kind": "media", "id": "feed-111111111111111111111111"])
+        let legacy = try story(["id": id])
+        precondition(legacy.canDismiss)
+        let invalid = try story(["kind": "media", "id": "feed-1"])
+        let repost = try original(["id": id, "kind": "repost"])
+        precondition(first.canDismiss && !save.canDismiss && !invalid.canDismiss && !repost.canDismiss)
+        var edits = StoryDismissals()
+        edits.set(save, hidden: true)
+        edits.set(invalid, hidden: true)
+        precondition(edits.next == nil)
+        edits.set(first, hidden: true)
+        let sent = edits.next!
+        let payload = sent.payload(device: "device")
+        precondition(payload["dismiss"] as? String == id && payload["restore"] == nil && payload.count == 3)
+        edits.set(first, hidden: false)
+        edits.set(second, hidden: true)
+        let stored = try JSONEncoder().encode(edits)
+        var offline = try JSONDecoder().decode(StoryDismissals.self, from: stored)
+        precondition(offline.ids == [second.id] && offline.next?.operationID == sent.operationID)
+        offline.accept([id], revision: 14, replyTo: sent)
+        let undo = offline.next!
+        precondition(offline.ids == [second.id] && undo.payload(device: "device")["restore"] as? String == id)
+        offline.accept([], revision: 15, replyTo: undo)
+        offline.accept([second.id], revision: 16, replyTo: offline.next!)
+        offline.accept([id], revision: 14)
+        precondition(offline.ids == [second.id] && offline.next == nil)
+        offline.accept([], revision: 17)
+        precondition(offline.ids.isEmpty)
+        var compact = StoryDismissals()
+        compact.set(first, hidden: true)
+        let firstEdit = compact.next!
+        compact.set(second, hidden: true)
+        compact.set(second, hidden: false)
+        compact.accept([id], revision: 18, replyTo: firstEdit)
+        precondition(compact.next == nil && compact.ids == [id])
+        var learned = snapshot([:])
+        learned.dismissedIDs = [id]
+        learned.supportsDismissals = true
+        learned.gemmaEditorEnabled = true
+        let decoded = try JSONDecoder().decode(LibrarySnapshot.self, from: JSONEncoder().encode(learned))
+        precondition(decoded.gemmaEditorEnabled == true && decoded.supportsDismissals == true && decoded.dismissedIDs == [id])
+        precondition(RankingInputs(learned) != enabled)
+        var optedOut = disabled
+        optedOut.dismissedIDs = [id]
+        precondition(RankingInputs(optedOut) == optOut)
+        print("Passed media eligibility, offline swipe & undo, delayed feed, account updates and personalization opt-out.")
     }
 
     static func checkRanking() throws {

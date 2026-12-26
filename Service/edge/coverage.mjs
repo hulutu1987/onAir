@@ -12,6 +12,29 @@ const digest=row=>JSON.stringify([row.source,row.url,row.title,row.publishedAt])
 const lead=row=>row.ranking?.home||row.englishRank
 const direct=row=>!row.platform||row.platform==='Sina'
 
+// Give a few timely, corroborated events an early page check. This only
+// reallocates the existing probe and photo queues. Final selection still
+// requires a readable article, a reviewed cover and normal event diversity.
+export function trendCandidates(stories,now) {
+  const strength = row => {
+    const {searchMarkets=0,trendPlatforms=0,recentSources=1,trendBoost=0}=row.ranking??{}
+    const age=now-Date.parse(row.publishedAt)
+    if(!(age>=0 && age<120*minute && trendBoost>0) || row.review?.safety!=='passed' ||
+        row.review.sourceStatus!=='matched'||row.review.status==='flagged'||
+        row.correction?.verdict==='no'||row.imageRestricted)return 0
+    const signals=searchMarkets+trendPlatforms
+    if(!signals || signals===1 && recentSources<2)return 0
+    return (Math.min(3,signals)+Math.min(45,trendBoost)/45)*2**(-age/(60*minute))
+  }
+  const outlets=new Set()
+  return stories.map(row=>({row,score:strength(row)})).filter(s=>s.score>0)
+    .sort((a,b)=>b.score-a.score).map(x=>x.row).filter(row=>{
+      if(outlets.has(row.source))return false
+      outlets.add(row.source)
+      return true
+    })
+}
+
 function citations(ok,values){
   const links=ok&&Array.isArray(values)?values.slice(0,8).map(xLink).filter(Boolean):[]
   return links.length?{figureLinks:links}:{}
@@ -132,8 +155,9 @@ export async function planReading({stories,candidates,previous,check,now=Date.no
   const fronts=priority.filter(lead).flatMap(pages)
   const chances=[...wave,...extras,...priority].flatMap(pages)
   const limit=rotation?48:warm?9:4
-  const order=rotation?[...fronts,...chances.slice(0,16),...alternates.slice(0,6),...chances,...alternates]:
-    [...alternates,...fronts,...chances]
+  const trending=trendCandidates(priority,now).slice(0,3).flatMap(pages)
+  const order=rotation?[...fronts,...trending,...chances.slice(0,16),...alternates.slice(0,6),...chances,...alternates]:
+    [...trending.slice(0,warm?4:2),...alternates,...fronts,...chances]
   await scan(order,Math.max(0,limit-stats.examined))
   function attach(row){
     delete row.readingSources

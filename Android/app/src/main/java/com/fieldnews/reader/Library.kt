@@ -15,6 +15,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import kotlinx.coroutines.delay
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -62,12 +66,24 @@ internal fun List<JSONObject>.interestRows(chosen: Set<String>, active: String, 
     val chosen=vm.interests
     if(active!="All" && active !in chosen) LaunchedEffect(active){active="All"}
     val reader=vm.me.str("id")
-    val rows=remember(vm.news,vm.bookmarks,page,term,source,active,chosen,reader) { when(page){
+    val dismissed = vm.dismissedIDs
+    val session = vm.library
+    val slot = vm.storageKey
+    var undo by remember(slot, session, page) { mutableStateOf<String?>(null) }
+    fun setHidden(id: String, hide: Boolean) {
+        if (vm.switchingAccount || vm.storageKey != slot || vm.library !== session) return
+        vm.dismissStory(id, hide)
+        undo = if (hide) id else null
+    }
+    val timeout = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
+        8_000, containsText = true, containsControls = true) ?: 8_000L
+    LaunchedEffect(undo) { if (undo != null) { delay(timeout); undo = null } }
+    val rows=remember(vm.news,vm.bookmarks,page,term,source,active,chosen,reader,dismissed) { when(page){
         "search" -> (vm.news+vm.bookmarks).distinctBy {it.str("id")}.filter {matches(it,term.trim())}
         "posts" -> vm.news.filter { reader.isNotBlank() && it.ownerId()==reader }
         "saved" -> vm.bookmarks
         else -> vm.news.interestRows(chosen, active, source)
-    }}
+    }.filterNot { it.str("id") in dismissed && it.dismissibleIn(page) } }
     val covers=remember(rows) { rows.visibleCovers() }
     Column(Modifier.widthIn(max=750.dp).fillMaxSize()) {
         if(page=="search" || page=="posts" || page=="saved") {
@@ -145,8 +161,55 @@ internal fun List<JSONObject>.interestRows(chosen: Set<String>, active: String, 
                         }
                     }
                 }
-                items(rows,key={s->s.str("id")}) {story -> StoryRow(vm,story,covers[story.str("id")],go) }
+                items(rows,key={s->s.str("id")}) { story ->
+                    val id = story.str("id")
+                    if (story.dismissibleIn(page)) key(slot, session) {
+                        SwipeStory(id, hide = { setHidden(id, true) }) { modifier ->
+                            StoryRow(vm, story, covers[id], go, modifier)
+                        }
+                    } else StoryRow(vm, story, covers[id], go)
+                }
             }
+            undo?.takeIf { it in dismissed }?.let { id ->
+                Snackbar(modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                    action = {
+                        TextButton(onClick = { setHidden(id, false) },
+                            modifier = Modifier.testTag("undo.dismiss")) { Text("Undo", color = Color.White) }
+                    }, containerColor = Ink, contentColor = Color.White) {
+                    Text("Not interested · Story hidden")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SwipeStory(id: String, hide: () -> Unit, content: @Composable (Modifier) -> Unit) {
+    // Never save the swipe offset. An undone row must come back at rest.
+    val density = LocalDensity.current
+    val state = remember(density) {
+        SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, density, positionalThreshold = { it * 0.35f })
+    }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    LaunchedEffect(state.currentValue) {
+        if (state.currentValue != SwipeToDismissBoxValue.Settled) hide()
+    }
+    SwipeToDismissBox(state, enableDismissFromStartToEnd = rtl, enableDismissFromEndToStart = !rtl,
+        modifier = Modifier.testTag("dismiss.$id"),
+        backgroundContent = {
+            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(Ink).padding(14.dp),
+                contentAlignment = AbsoluteAlignment.CenterRight) {
+                Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Outlined.VisibilityOff, null, tint = Color.White)
+                    Text("Not interested", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }) {
+        Column(Modifier.fillMaxWidth().background(Color.White)) {
+            content(Modifier.semantics {
+                customActions = listOf(CustomAccessibilityAction("Not interested") { hide(); true })
+            })
         }
     }
 }

@@ -8,6 +8,7 @@ const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,
 const common=new Set(('news live world today latest breaking election unitedstates china russia ukraine europe uk india trump ai '+
   'update stock stocks market markets attack government report reports price prices results game games football weather '+
   'christmas holiday watch video president minister says announces faces back after first 全球 国际 最新 中国 美国 日本').split(' '))
+const ambiguous=new Set('lawsuit airport country university earthquake rainfall flooding weekend police company sports'.split(' '))
 const distinctive=s=>!common.has(s) && s.length>1
 const bound=(v,max=1)=>Number.isFinite(v)?Math.min(max,Math.max(0,v)):0
 const round=v=>Math.round(v*100)/100
@@ -46,7 +47,7 @@ function signalMatch(row,probe) {
     if(parts.length>=2)return true
     // Do not let a place, acronym or general term trigger the whole market.
     const word=parts[0]
-    return (word.length>=6 || (word.length>=4 && /\p{Script=Han}/u.test(word))) &&
+    return !ambiguous.has(word) && (word.length>=6 || (word.length>=4 && /\p{Script=Han}/u.test(word))) &&
       (row.normal.includes(probe.title) && (/\p{Script=Han}/u.test(word) ||
       (' '+row.normal+' ').includes(' '+probe.title+' '))) && probe.title===word
   }
@@ -54,8 +55,10 @@ function signalMatch(row,probe) {
   return n>=3 && shared.filter(distinctive).length>=2 &&
     (n>=4 && n/Math.min(parts.length,row.words.size)>=.55 || 2*n/(parts.length+row.words.size)>=.51)
 }
-function boardHits(item,index) {
-  const candidates=new Set(),search=new Map(),social=new Map(),places=new Set()
+// The same query, related link, syndication or repost cannot cast an extra
+// vote in its market. Keep topic matches per article for the voice checks.
+function boardHits(item,index,search,social) {
+  const candidates=new Set()
   for(const word of item.words) {
     for(const probe of index.get(word)??[]) candidates.add(probe)
   }
@@ -63,16 +66,33 @@ function boardHits(item,index) {
   let local=0
   for(const p of candidates) {
     if(!signalMatch(item,p))continue
-    if(p.geo&&p.words.size>=2)topics.push([p.geo,p.words])
     const target=p.geo?search:social, key=p.geo??p.provider
-    const value=p.value*(p.related ? .78 : 1)
-    target.set(key,Math.max(target.get(key)||0,value))
-    if(p.region)places.add(p.region)
+    const value=bound(p.value*(p.related ? .78 : p.words.size===1 ? .55 : 1))
+    if(!value)continue
+    if(p.geo&&p.words.size>=2)topics.push([p.geo,p.words])
+    if((target.get(key)?.value??0)<value)target.set(key,{value,region:p.region})
     if(p.geo && p.region===item.region)local=Math.max(local,value)
   }
-  const total=map=>[...map.values()].reduce((a,b)=>a+b,0)
-  return {topics,markets:search.size,platforms:social.size,
-    search:bound(.52*total(search)+.13*places.size),network:bound(.72*total(social)),local}
+  return {topics,local}
+}
+
+// A cluster of neighbouring markets is useful, but not equivalent to
+// attention from several regions. Only fresh, strong evidence earns the
+// extra reach. No absolute bonus for a stale or nearly empty market.
+function consensus(search,social) {
+  const byStrength=(a,b)=>b.value-a.value
+  const regions=new Set()
+  let reach=0,network=0
+  for(const [i,{region,value}] of [...search.values()].sort(byStrength).entries()) {
+    reach+=value*(i===0 ? .50 : .14/i)
+    if(region&&!regions.has(region)) {
+      if(regions.size)reach+=value*.24/Math.sqrt(regions.size)
+      regions.add(region)
+    }
+  }
+  for(const [i,{value}] of [...social.values()].sort(byStrength).entries())
+    network+=value*(i===0 ? .64 : .24/i)
+  return {search:bound(reach),network:bound(network),regions:regions.size}
 }
 
 function publisherRows(rows,now) {
@@ -194,15 +214,23 @@ export function analyze(rows,boards,state={},now=Date.now(),sample,history=[],fe
   const events=groups.map(group=>{
     const features={search:0,network:0,coverage:0,regional:0}
     const reports=group.reports.filter(item=>now-item.date<hour)
-    const instant=reports.filter(item=>now-item.date<15*minute)
-    const spread=new Set(reports.map(item=>item.network)).size
-    features.coverage=bound(.29*Math.log2(Math.max(1,reports.length))+.18*Math.max(0,instant.length-1)+.10*Math.max(0,spread-1))
-    const hits=new Map()
+    // Reports are already unique by newsroom and headline. Decay older
+    // confirmation smoothly, counting only voices beyond the first one.
+    const channels=new Map()
+    let independent=0,burst=0
+    for(const item of reports) {
+      const age=(now-item.date)/minute
+      const weight=bound((60-age)/30)
+      independent+=weight
+      burst+=bound((20-age)/10)
+      channels.set(item.network,Math.max(weight,channels.get(item.network)??0))
+    }
+    const spread=[...channels.values()].reduce((a,b)=>a+b,0)
+    features.coverage=bound(.29*Math.log2(Math.max(1,independent))+.18*Math.max(0,burst-1)+.10*Math.max(0,spread-1))
+    const hits=new Map(),search=new Map(),social=new Map()
     for(const row of group.items) {
-      const match=boardHits(row,index)
+      const match=boardHits(row,index,search,social)
       hits.set(row.id,match)
-      features.search=Math.max(features.search,match.search)
-      features.network=Math.max(features.network,match.network)
       if(row.platform && Number.isSafeInteger(row.socialActions) && row.socialActions>=0) {
         const prev=socialPrevious[row.id]
         if(prev && prev.at<now && now-prev.at<20*minute) {
@@ -214,7 +242,10 @@ export function analyze(rows,boards,state={},now=Date.now(),sample,history=[],fe
       const local=.6*match.local+.25*growth(regions[row.region])+.15*growth(platforms[row.network])
       features.regional=Math.max(features.regional,bound(local))
     }
-    return {group,features,hits}
+    const signals=consensus(search,social)
+    features.search=signals.search
+    features.network=Math.max(features.network,signals.network)
+    return {group,features,hits,searchMarkets:search.size,trendPlatforms:social.size,marketRegions:signals.regions}
   })
   const {weights,observations}=updateWeights(state,events,now)
   state.actions=actions
@@ -222,18 +253,19 @@ export function analyze(rows,boards,state={},now=Date.now(),sample,history=[],fe
   const voices=selectVoices(events,sample,now,history)
   const selected=new Set(voices.map(v=>v.id))
   const rankings=[]
-  for(const {group,features,hits} of events) {
+  for(const {group,features,searchMarkets,trendPlatforms} of events) {
     const raw=labels.reduce((n,key)=>n+features[key]*weights[key]*strengths[key],0)
     for(const item of group.items) {
-      const h=hits.get(item.id)
       const boost=round(bound(raw+(selected.has(item.id)?3:0),45))
       const readerBoost=adjustment(item)
-      rankings.push({id:item.id,boost,...(readerBoost&&{readerBoost}),searchMarkets:h.markets,trendPlatforms:h.platforms})
+      rankings.push({id:item.id,boost,...(readerBoost&&{readerBoost}),searchMarkets,trendPlatforms})
     }
   }
   rankings.sort((a,b)=>b.boost-a.boost||a.id.localeCompare(b.id))
   const summary={at:now,candidates:data.length,events:groups.length,sources:new Set(data.map(x=>x.agency)).size,
     providers,markets,marketRegions,regions,platforms,weights,observations,
+    multiMarketEvents:events.filter(e=>e.searchMarkets>=2).length,
+    crossRegionEvents:events.filter(e=>e.marketRegions>=2).length,
     searchHits:rankings.filter(s=>s.searchMarkets).length,networkHits:rankings.filter(s=>s.trendPlatforms).length,
     trendHits:rankings.filter(s=>s.boost>=1).length}
   const previous=state.previous??{}

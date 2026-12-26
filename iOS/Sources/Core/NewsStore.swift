@@ -74,6 +74,22 @@ final class NewsStore {
         return me.id
     }
     private(set) var news = [Story]() { didSet { feedValidator = nil } }
+    // Filter only Interests and Search. Moderation exclusions, saved articles,
+    // the two home editions and 24h Live have independent rules.
+    private var localDismissals = [String]()
+    private var dismissalKey: String { "dismissedMedia-" + libraryKey }
+    var dismissedIDs: Set<String> { library?.dismissedIDs ?? Set(localDismissals) }
+    func setDismissed(_ story: Story, hidden: Bool) {
+        guard story.canDismiss else { return }
+        if let library {
+            library.setDismissed(story, hidden: hidden)
+        } else {
+            localDismissals.removeAll { $0 == story.id }
+            if hidden { localDismissals.insert(story.id, at: 0) }
+            localDismissals = Array(localDismissals.prefix(1000))
+            UserDefaults.standard.set(localDismissals, forKey: dismissalKey)
+        }
+    }
     private(set) var wire = [WireEntry]()
     private(set) var wireFilter = WireFilter()
     var liveReports: [WireEntry] { wireFilter.visible(in: wire, at: clock) }
@@ -315,6 +331,7 @@ final class NewsStore {
         // Do not let old account routes or async profile updates leak across switches.
         prompted.removeAll()
         boundScope = accountScope
+        localDismissals = UserDefaults.standard.stringArray(forKey: dismissalKey) ?? []
         wireFilter = savedWireFilter
         if let id = boundScope, UUID(uuidString: id) != nil {
             draftStorage = DraftStorage(folder: URL.applicationSupportDirectory
@@ -725,6 +742,7 @@ final class NewsStore {
             // Cloud editions deliberately omit personal posts, votes and drafts.
             // Never interpret that omission as account activity or deletion.
             guard !readOnly else { return }
+            library?.applyDismissals(from: feed)
             library?.refresh(feed.libraryRevision)
             saved = saved.compactMap { savedPost in
                 news.first { $0.id == savedPost.id } ?? (library != nil || savedPost.owner == nil ? savedPost : nil)

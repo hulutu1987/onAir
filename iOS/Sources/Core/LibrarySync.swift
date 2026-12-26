@@ -54,6 +54,9 @@ struct LibrarySnapshot: Codable {
     let push: WirePushPreferences?
     let settings: [String: Bool]
     var supportsPersonalizedNews: Bool? = nil
+    var supportsDismissals: Bool? = nil
+    var dismissedIDs: [String]? = nil
+    var gemmaEditorEnabled: Bool? = nil
     let bookmarks: [Story]
     let draftVersion: Int
     let draft: LibraryDraft?
@@ -66,6 +69,7 @@ struct RankingInputs: Equatable {
     static let key = "personalizedNews"
     let enabled: Bool
     private let topics: Set<String>
+    private let dismissed: Set<String>
     private let bookmarks: [String] // A re-save can move an older story into the recent window.
 
     static func enabled(_ settings: [String: Bool], pending: Bool? = nil, inFlight: Bool? = nil) -> Bool {
@@ -75,7 +79,50 @@ struct RankingInputs: Equatable {
     init(_ snapshot: LibrarySnapshot) {
         enabled = Self.enabled(snapshot.settings)
         topics = enabled ? selectedNewsTopics(snapshot.topics) : []
+        dismissed = enabled ? Set(snapshot.dismissedIDs ?? []) : []
         bookmarks = enabled ? snapshot.bookmarks.map(\.id) : []
+    }
+}
+
+/// A delayed feed or a lost POST response must never undo a more recent swipe.
+/// Persist just IDs in the account's journal. Keep operations separate from
+/// migration and drafts, so an older server can still sync the rest of the library.
+struct StoryDismissals: Codable {
+    struct Edit: Codable {
+        let operationID: String
+        let storyID: String
+        let hidden: Bool
+
+        func payload(device: String) -> [String: Any] {
+            ["deviceID": device, "operationID": operationID, hidden ? "dismiss" : "restore": storyID]
+        }
+    }
+    private var confirmed = Set<String>()
+    private var revision = -1
+    private var edits = [Edit]()
+    var next: Edit? { edits.first }
+    var ids: Set<String> {
+        edits.reduce(into: confirmed) { result, edit in
+            if edit.hidden { result.insert(edit.storyID) } else { result.remove(edit.storyID) }
+        }
+    }
+
+    mutating func set(_ story: Story, hidden: Bool) {
+        guard story.canDismiss, ids.contains(story.id) != hidden else { return }
+        // The first operation could already be in flight. Coalesce subsequent
+        // offline changes to this story without altering the retried request.
+        if let index = edits.lastIndex(where: { $0.storyID == story.id }), index > 0 {
+            edits.remove(at: index)
+            if ids.contains(story.id) == hidden { return }
+        }
+        edits.append(Edit(operationID: UUID().uuidString, storyID: story.id, hidden: hidden))
+    }
+
+    mutating func accept(_ ids: [String], revision: Int, replyTo sent: Edit? = nil) {
+        if let sent, next?.operationID == sent.operationID { edits.removeFirst() }
+        guard revision >= self.revision else { return }
+        self.revision = revision
+        confirmed = Set(ids)
     }
 }
 
@@ -146,6 +193,7 @@ private struct LibraryJournal: Codable {
     var intent: DraftWrite?
     var pending = LibraryChanges()
     var flight: LibraryChanges?
+    var dismissals: StoryDismissals?
 
     var dirty: Bool { !pending.empty || flight != nil || initial != nil }
     var sendable: Bool { pending.sendable || flight != nil || initial != nil }
@@ -176,7 +224,11 @@ final class LibrarySync {
     private let deviceID: String
     private var journal: LibraryJournal
     private(set) var supportsPersonalizedNews = false
+    private var supportsDismissals = false
+    private(set) var gemmaEditorEnabled = false
     private var confirmedRanking: RankingInputs?
+    private var queuedDismissal: StoryDismissals.Edit? { supportsDismissals ? journal.dismissals?.next : nil }
+    var dismissedIDs: Set<String> { journal.dismissals?.ids ?? [] }
     private var ready = false
     private var active = true
     private var saving = 0
@@ -210,7 +262,7 @@ final class LibrarySync {
     var pushPending: Bool { journal.pending.push != nil || journal.flight?.push != nil }
     var hasSnapshot: Bool { journal.revision != nil }
     var history: [DraftBackup] { journal.history }
-    var pending: Bool { journal.dirty || saving > 0 }
+    var pending: Bool { journal.dirty || saving > 0 || queuedDismissal != nil }
     var draftTooLarge: Bool { journal.pending.draft?.value?.fitsCloud == false }
     var videoNeedsVerification: Bool {
         journal.pending.draft?.value?.localVideo != nil && (store?.me.verified != true || !api.consent.granted)
@@ -326,6 +378,23 @@ final class LibrarySync {
         edited()
     }
 
+    func setDismissed(_ story: Story, hidden: Bool) {
+        guard active else { return }
+        if journal.dismissals == nil { journal.dismissals = StoryDismissals() }
+        journal.dismissals?.set(story, hidden: hidden)
+        edited()
+    }
+
+    func applyDismissals(from feed: Feed) {
+        guard active, belongsTo(feed.me.id), let revision = feed.libraryRevision,
+              let ids = feed.dismissedIDs, revision >= (journal.revision ?? -1) else { return }
+        if feed.supportsDismissals == true && !supportsDismissals { needsRead = true }
+        guard revision != journal.revision || journal.dismissals == nil else { return }
+        if journal.dismissals == nil { journal.dismissals = StoryDismissals() }
+        journal.dismissals?.accept(ids, revision: revision)
+        do { try persist() } catch { status = .failed }
+    }
+
     private func edited() {
         guard active else { return }
         do { try persist() } catch { status = .failed; return }
@@ -386,7 +455,7 @@ final class LibrarySync {
             try check()
             journal.account = store?.syncKey
             try persist()
-            while needsRead || !ready || canSend {
+            while needsRead || !ready || canSend || queuedDismissal != nil {
                 try check()
                 if needsRead || !ready {
                     needsRead = false
@@ -395,6 +464,13 @@ final class LibrarySync {
                     if !ready { try await bootstrap(snapshot) }
                     try await accept(snapshot)
                     ready = true
+                }
+                if journal.flight == nil, !journal.pending.metadata, let edit = queuedDismissal {
+                    try check()
+                    let reply: LibrarySnapshot = try await api.call("library", "POST", edit.payload(device: deviceID))
+                    try check()
+                    try await accept(reply, dismissal: edit)
+                    continue
                 }
                 if journal.flight == nil, canSend { try await prepareBatch() }
                 if let batch = journal.flight {
@@ -521,7 +597,8 @@ final class LibrarySync {
         try persist()
     }
 
-    private func accept(_ snapshot: LibrarySnapshot, replyTo batch: LibraryChanges? = nil) async throws {
+    private func accept(_ snapshot: LibrarySnapshot, replyTo batch: LibraryChanges? = nil,
+                        dismissal: StoryDismissals.Edit? = nil) async throws {
         if let sent = batch?.draft?.value?.videoID, snapshot.draft?.videoID != sent,
            !snapshot.history.contains(where: { $0.draft.videoID == sent }) {
             throw Notice("Your video is still on this device. Retry sync.")
@@ -547,6 +624,12 @@ final class LibrarySync {
             if let sent = batch.draft, sent.value == snapshot.draft, journal.pending.draft?.base == sent.base {
                 journal.pending.draft?.base = snapshot.draftVersion
             }
+        }
+        supportsDismissals = snapshot.supportsDismissals == true && snapshot.dismissedIDs != nil
+        gemmaEditorEnabled = snapshot.gemmaEditorEnabled == true
+        if supportsDismissals, let ids = snapshot.dismissedIDs {
+            if journal.dismissals == nil { journal.dismissals = StoryDismissals() }
+            journal.dismissals?.accept(ids, revision: snapshot.revision, replyTo: dismissal)
         }
         journal.revision = snapshot.revision
         journal.settings = snapshot.settings

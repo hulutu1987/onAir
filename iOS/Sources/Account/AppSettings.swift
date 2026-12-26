@@ -41,7 +41,7 @@ struct AppSettings: View {
                     @Bindable var account = library
                     Toggle("Personalize news", isOn: $account.personalizedNews)
                         .accessibilityIdentifier("settings.personalizedNews")
-                    Text("onAir uses your saves, ratings, comments, reposts and reports to rank Interests and select important alerts. It doesn’t track reading history or change breaking alerts, topic settings or quiet hours.")
+                    Text("Your saves, ratings, comments, reposts, reports and “Not interested” choices help rank Interests and select important alerts. Stories you hide stay hidden in Interests and Search even when personalization is off. Reading history is never tracked. Breaking alerts, topics and quiet hours stay the same.")
                         .font(.footnote).foregroundStyle(.secondary)
                     if library.personalizationPending { LibraryStatus(library: library) }
                 }

@@ -97,7 +97,7 @@ internal fun ProfileSettings(vm: NewsVM, notifications: () -> Unit) {
             AccountSwitch("Personalize news", vm.pref("personalizedNews"), "settings.personalizedNews") {
                 vm.setPref("personalizedNews", it)
             }
-            AccountNote("onAir uses your saves, ratings, comments, reposts and reports to rank Interests and select important alerts. It doesn’t track reading history or change breaking alerts, topic settings or quiet hours.",
+            AccountNote("onAir uses saves, ratings, comments, reposts, reports and Not interested to rank Interests and select important alerts. With this off, swiping left still hides stories in Interests and Search. Breaking alerts, topics and quiet hours stay the same.",
                 Modifier.padding(bottom = 8.dp))
         }
     }

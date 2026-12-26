@@ -41,6 +41,87 @@ struct Manuscript: Codable, Equatable {
     }
 }
 
+enum ParagraphTool: String, CaseIterable, Identifiable {
+    case clean = "Clean paragraphs"
+    case split = "Split long paragraphs"
+    case bullets = "Bullets"
+    case numbers = "Numbering"
+    case quote = "Quote"
+    case clear = "Remove formatting"
+
+    var id: Self { self }
+    var symbol: String {
+        switch self {
+        case .clean: "text.alignleft"
+        case .split: "paragraphsign"
+        case .bullets: "list.bullet"
+        case .numbers: "list.number"
+        case .quote: "text.quote"
+        case .clear: "eraser"
+        }
+    }
+
+    func apply(_ text: Manuscript) -> Manuscript {
+        if self == .clean { return text.formatted }
+        var lines = [String]()
+        for raw in text.body.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+            if self == .split {
+                lines.append(Self.splitSentences(line))
+                continue
+            }
+            // Only strip explicit, space-separated markers. Preserve dates,
+            // negative amounts, decimal values and unmarked text.
+            let plain = line.replacingOccurrences(
+                of: #"^(?:[•*>-]|[1-9][0-9]{0,2}[.)、])\s+(?=\S)"#, with: "", options: .regularExpression)
+            switch self {
+            case .bullets: lines.append("• " + plain)
+            case .numbers: lines.append("\(lines.count + 1). " + plain)
+            case .quote: lines.append("> " + plain)
+            case .clear: lines.append(plain)
+            case .clean, .split: break
+            }
+        }
+        return Manuscript(title: text.title, body: lines.joined(separator: "\n"))
+    }
+
+    private static func splitSentences(_ line: String) -> String {
+        guard line.count > 120 else { return line }
+        // Group whole sentences. Do not break long URLs, decimals or quotes
+        // in the middle, even if a single sentence exceeds the target.
+        let boundary = #/(?:[。！？؟۔।॥]+[”’」』】）]*|[.!?]+["'”’)]*(?=\s|$))\s*/#
+        var start = line.startIndex
+        var paragraphs = [String]()
+        for match in line.matches(of: boundary) {
+            let end = match.range.upperBound
+            guard line.distance(from: start, to: end) >= 120 else { continue }
+            paragraphs.append(line[start..<end].trimmingCharacters(in: .whitespaces))
+            start = end
+        }
+        if start < line.endIndex { paragraphs.append(String(line[start...])) }
+        return paragraphs.joined(separator: "\n")
+    }
+}
+
+extension Manuscript {
+    func withinLimits(_ format: NewsFormat) -> Bool {
+        title.count <= ComposerDraft.maximumTitle && body.count <= format.limit
+    }
+
+    func validForGemma(_ format: NewsFormat) -> Bool {
+        withinLimits(format) && title.utf8.count + body.utf8.count <= 9_600
+            && ComposerDraft(text: self, format: format, autoFormat: false).validationMessage == nil
+    }
+
+    /// Keep the Gemma endpoint separate from draft sync. Only an explicit
+    /// send in the review sheet may construct this request.
+    func gemmaPayload(format: NewsFormat, consent: Bool) -> [String: Any]? {
+        guard consent, validForGemma(format) else { return nil }
+        return ["title": title, "body": body, "format": format.rawValue, "consent": true]
+    }
+}
+
 struct DraftVideo: Equatable, Identifiable {
     static let limit = 12 * 1_024 * 1_024
     let id: UUID

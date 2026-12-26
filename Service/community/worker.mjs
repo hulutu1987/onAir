@@ -9,6 +9,7 @@ import {check,RequestError,withImages} from './inputs.mjs'
 import {moderate} from './moderation.mjs'
 import {Accounts} from './accounts.mjs'
 import {recommendationVersion} from './recommendations.mjs'
+import {editWithGemma,gemmaEnabled} from './gemma-editor.mjs'
 import {Library} from './library.mjs'
 import {PushQueue} from './push.mjs'
 import {Providers} from './providers.mjs'
@@ -107,7 +108,7 @@ export class Community extends DurableObject {
     this.store=new Accounts(new DurableDatabase(ctx.storage))
     this.release=storeEdition(env)
     if(this.release)initInbox(this.store.db)
-    this.library=new Library(this.store)
+    this.library=new Library(this.store,gemmaEnabled(env))
     this.push=new PushQueue(this.store)
     this.providers=new Providers(env)
     this.nextRead=0
@@ -327,6 +328,14 @@ export class Community extends DurableObject {
         check(outcome==='sent',outcome==='invalid'?'Enable notifications again to renew this device.':
           'The push service could not accept the test. Try again shortly.',503)
         return result({ok:true})
+      }
+      if(path==='/editor/gemma'){
+        check(method==='POST','Use POST for editing.',405)
+        const input=await json(req,32*1024)
+        check(store.identify(req.headers.authorization)===user,'Session changed.',401)
+        const edits=await editWithGemma(this.env,store,user,ip,input)
+        check(store.identify(req.headers.authorization)===user,'Session changed.',401)
+        return result(edits)
       }
       if(path==='/library'){
         if(method==='GET')return result(this.library.snapshot(user))

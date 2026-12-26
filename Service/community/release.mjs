@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {check, field} from '../fields.mjs'
+import {englishLeads} from '../feeds/rank.mjs'
 
 // The store deployment has its own namespace, secrets and schema. A missing
 // ticket on a private deployment must never turn that deployment public.
@@ -75,22 +76,21 @@ export function resolveRequest(db,id){
 export function publicNews(items,stamp,previous={},now=Date.now()){
   const current=items.map(item=>({...item}))
   const eligible=current.filter(s=>s.ranking?.language==='en'&&s.review?.safety==='passed'&&
+    (s.correction??s.oversight?.correction)?.verdict!=='no'&&
     s.review.sourceStatus==='matched'&&/[A-Za-z]{3}/.test(s.title)&&
     !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Hangul}]/u.test(s.title)&&
     Date.parse(s.publishedAt)<=now&&now-Date.parse(s.publishedAt)<86400000)
   const prior=s=>stamp&&previous.homeSince===stamp?previous.listings?.[s.id]?.englishRank:null
   const order=s=>prior(s)||10+(s.englishRank||11)
   const pictured=eligible.filter(r=>r.imageURL&&r.imageCredit&&r.imageSourceURL)
-  const ordered=(pictured.length>=10?pictured:eligible).toSorted((a,b)=>order(a)-order(b))
-  const picks=[],titles=new Set(),outlets=new Map()
-  for(const cap of [2,Infinity])for(const r of ordered){
-    if(picks.length===10)break
-    const title=r.title.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
-    const seen=outlets.get(r.source)??0
-    if(!title||titles.has(title)||seen>=cap)continue
-    titles.add(title)
-    picks.push(r.id)
-    outlets.set(r.source,seen+1)
+  const pool=pictured.length>=10?pictured:eligible
+  const preferred=pool.filter(r=>prior(r)||r.englishRank).toSorted((a,b)=>order(a)-order(b))
+  const retained=preferred.filter(prior).map(r=>r.id)
+  let picks=retained.length===10 ? retained : englishLeads(pool,now,preferred.map(r=>r.id))
+  if(retained.length>0 && retained.length<10 && picks.length===10) {
+    const slots=new Map(preferred.filter(r=>prior(r)&&picks.includes(r.id)).map(r=>[prior(r),r.id]))
+    const additions=picks.filter(id=>!retained.includes(id))
+    picks=Array.from({length:10},(_,i)=>slots.get(i+1)??additions.shift())
   }
   // Allow the existing fallback for unusually sparse or entirely non-English editions.
   if(picks.length===10&&(pictured.length>=10||!current.some(r=>r.imageURL)))for(const r of current){

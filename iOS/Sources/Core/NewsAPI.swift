@@ -91,7 +91,7 @@ final class NewsAPI: NSObject, URLSessionTaskDelegate {
         }
     }
     private var uploading = [UUID: Task<String, Error>]()
-    private lazy var videoSession: URLSession = {
+    private lazy var privateSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
@@ -467,8 +467,8 @@ final class NewsAPI: NSObject, URLSessionTaskDelegate {
         req.httpMethod = method
         try consent.authorize(&req, path: path)
         if DistributionPolicy.isPublic { req.httpShouldHandleCookies = false }
-        let video = path == "videos" || path.hasPrefix("videos/")
-        if video {
+        let privateContent = path == "videos" || path.hasPrefix("videos/") || path == "editor/gemma"
+        if privateContent {
             #if ONAIR_FIELD_TEST && DEBUG && NEWSMAN_DEVICE && os(iOS) && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
                 guard community, PlaybackCheck.allows(base) else { throw URLError(.badURL) }
             #else
@@ -494,10 +494,10 @@ final class NewsAPI: NSObject, URLSessionTaskDelegate {
             if let validator { req.setValue(validator.tag, forHTTPHeaderField: "If-None-Match") }
             (data, response) = try await gateway.run(req) { request in
                 guard auth == nil || auth == self.token else { throw CancellationError() }
-                return try await (video ? self.videoSession : URLSession.shared).data(for: request, delegate: self)
+                return try await (privateContent ? self.privateSession : URLSession.shared).data(for: request, delegate: self)
             }
         } else {
-            let (bytes, raw) = try await (video ? videoSession : URLSession.shared).data(for: req, delegate: self)
+            let (bytes, raw) = try await (privateContent ? privateSession : URLSession.shared).data(for: req, delegate: self)
             guard let http = raw as? HTTPURLResponse else { throw URLError(.badServerResponse) }
             (data, response) = (bytes, http)
         }
@@ -510,6 +510,7 @@ final class NewsAPI: NSObject, URLSessionTaskDelegate {
         if gateway != nil && ["feed", "session"].contains(path), (300..<500).contains(code) {
             throw CommunityRouting.Failure.denied
         }
+        if code == 429 && path == "editor/gemma" { throw APIError.editorLimit }
         if code == 409 && path == "library" { throw APIError.missingPhoto }
         if code == 404 && method == "GET" && path.hasPrefix("stories/") { throw APIError.unavailable }
         guard (200...299).contains(code) else {
@@ -519,9 +520,10 @@ final class NewsAPI: NSObject, URLSessionTaskDelegate {
         return (data, response)
     }
     enum APIError: LocalizedError {
-        case unavailable, expired, missingPhoto
+        case unavailable, expired, missingPhoto, editorLimit
         var errorDescription: String? {
             switch self {
+            case .editorLimit: "Cloud editing has reached its limit. Try again later or use Format and AI proofread."
             case .missingPhoto: "A draft photo needs to be uploaded again."
             case .expired: "Your session has expired. Refresh to reconnect."
             case .unavailable: "This story is unavailable."
@@ -694,6 +696,7 @@ final class CloudNews: NSObject, URLSessionTaskDelegate {
         guard feed.editionOrigin == "live", feed.updatedAt == edition.updatedAt,
               let date = NewsDate.date(feed.updatedAt), date >= (minimum ?? .distantPast),
               date <= Date().addingTimeInterval(30), feed.me.id.isEmpty, feed.me.status == "guest",
+              feed.dismissedIDs?.isEmpty != false,
               !feed.stories.isEmpty, feed.stories.allSatisfy({
                   $0.owner == nil && $0.submittedBy == nil && $0.review?.safety == "passed"
               }) else { throw URLError(.cannotParseResponse) }

@@ -166,11 +166,11 @@ internal fun VideoBadge(story: JSONObject, modifier: Modifier = Modifier) {
     }
 }
 
-@Composable fun StoryRow(vm:NewsVM,story:JSONObject,path:String?,go:(String)->Unit) {
+@Composable fun StoryRow(vm:NewsVM,story:JSONObject,path:String?,go:(String)->Unit,modifier:Modifier=Modifier) {
     val title=story.str("title")
     val brief=story.displayBrief().takeUnless {it==title}.orEmpty()
     val picture=remote(vm, path)
-    Column(Modifier.fillMaxWidth().clickable {go("story/"+story.str("id"))},verticalArrangement=Arrangement.spacedBy(9.dp)) {
+    Column(modifier.fillMaxWidth().clickable {go("story/"+story.str("id"))},verticalArrangement=Arrangement.spacedBy(9.dp)) {
         when(story.str("format")){
             "long" -> {
                 Box {

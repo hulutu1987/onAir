@@ -30,87 +30,83 @@ struct InterestsPage: View {
         }
     }
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                PageHead(title: "Interests") {
-                    Button {
-                        store.panel = .preferences
-                    } label: {
-                        Label("Edit topics", systemImage: "slider.horizontal.3").font(.subheadline.bold())
-                            .padding(.horizontal, 13).frame(height: 40)
-                            .background(Color.signal.opacity(0.08), in: Capsule())
-                    }.accessibilityIdentifier("edit.interests")
-                }
-                OfflineBanner()
-                if !store.interests.isEmpty {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 9) {
-                            ForEach(["All"] + newsTopics.filter(store.interests.contains), id: \.self) { topic in
-                                Button {
-                                    active = topic
-                                } label: {
-                                    Text(topicName(topic)).font(.subheadline.weight(.semibold))
-                                        .padding(.horizontal, 16).frame(height: 36)
-                                        .foregroundStyle(active == topic ? .white : Color.ink)
-                                        .background(active == topic ? Color.ink : Color.paper, in: Capsule())
-                                }
-                            }
-                        }
-                    }.scrollIndicators(.hidden)
-                }
-                HStack(spacing: 10) {
-                    Menu {
-                        Section("Show") {
-                            ForEach(["All sources", "Publishers", "Social", "Creators"], id: \.self) { name in
-                                filterButton(name)
-                            }
-                        }
-                        Section("Platforms") {
-                            ForEach(store.networks) { network in
-                                filterButton(network.platform)
-                            }
-                        }
-                        Button {
-                            store.panel = .ranking
-                        } label: {
-                            Label("Source details", systemImage: "info.circle")
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "line.3.horizontal.decrease")
-                            Text(platformName(source)).lineLimit(1).minimumScaleFactor(0.8)
-                            Image(systemName: "chevron.down").font(.caption2)
-                        }.foregroundStyle(Color.ink).frame(minHeight: 38)
-                    }.accessibilityIdentifier("source.filter")
-                    Spacer()
-                    if !store.readOnly {
-                        Button {
-                            store.panel = store.me.verified ? .link : .profile
-                        } label: {
-                            Label("Share link", systemImage: "link.badge.plus").frame(minHeight: 38)
-                        }.accessibilityIdentifier("share.link")
-                    }
-                }.font(.subheadline.weight(.semibold))
-                Divider()
-                if shown.isEmpty {
-                    ContentUnavailableView {
-                        Label(
-                            store.interests.isEmpty ? "Choose your topics" : "No matching stories",
-                            systemImage: "square.grid.2x2")
-                    } description: {
-                        if !store.readOnly, let network = store.networks.first(where: { $0.platform == source }), !network.configured {
-                            Text("Automatic access is not connected. Verified creators can share a public post link.")
-                        } else {
-                            Text("Try another source or change your topics.")
-                        }
-                    } actions: {
-                        if source != "All sources" { Button("All sources") { source = "All sources" } }
-                        Button("Choose topics") { store.panel = .preferences }.buttonStyle(.bordered)
-                    }.padding(.top, 70)
-                }
-                StoryRows(stories: shown)
+        DiscoverList(stories: shown) { empty in
+            PageHead(title: "Interests") {
+                Button {
+                    store.panel = .preferences
+                } label: {
+                    Label("Edit topics", systemImage: "slider.horizontal.3").font(.subheadline.bold())
+                        .padding(.horizontal, 13).frame(height: 40)
+                        .background(Color.signal.opacity(0.08), in: Capsule())
+                }.accessibilityIdentifier("edit.interests")
             }
-            .frame(maxWidth: 710).padding(.horizontal, 20).padding(.bottom, 32).frame(maxWidth: .infinity)
+            OfflineBanner()
+            if !store.interests.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 9) {
+                        ForEach(["All"] + newsTopics.filter(store.interests.contains), id: \.self) { topic in
+                            Button {
+                                active = topic
+                            } label: {
+                                Text(topicName(topic)).font(.subheadline.weight(.semibold))
+                                    .padding(.horizontal, 16).frame(height: 36)
+                                    .foregroundStyle(active == topic ? .white : Color.ink)
+                                    .background(active == topic ? Color.ink : Color.paper, in: Capsule())
+                            }
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+            }
+            HStack(spacing: 10) {
+                Menu {
+                    Section("Show") {
+                        ForEach(["All sources", "Publishers", "Social", "Creators"], id: \.self) { name in
+                            filterButton(name)
+                        }
+                    }
+                    Section("Platforms") {
+                        ForEach(store.networks) { network in
+                            filterButton(network.platform)
+                        }
+                    }
+                    Button {
+                        store.panel = .ranking
+                    } label: {
+                        Label("Source details", systemImage: "info.circle")
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "line.3.horizontal.decrease")
+                        Text(platformName(source)).lineLimit(1).minimumScaleFactor(0.8)
+                        Image(systemName: "chevron.down").font(.caption2)
+                    }.foregroundStyle(Color.ink).frame(minHeight: 38)
+                }.accessibilityIdentifier("source.filter")
+                Spacer()
+                if !store.readOnly {
+                    Button {
+                        store.panel = store.me.verified ? .link : .profile
+                    } label: {
+                        Label("Share link", systemImage: "link.badge.plus").frame(minHeight: 38)
+                    }.accessibilityIdentifier("share.link")
+                }
+            }.font(.subheadline.weight(.semibold))
+            Divider()
+            if empty {
+                ContentUnavailableView {
+                    Label(
+                        store.interests.isEmpty ? "Choose your topics" : "No matching stories",
+                        systemImage: "square.grid.2x2")
+                } description: {
+                    if !store.readOnly, let network = store.networks.first(where: { $0.platform == source }), !network.configured {
+                        Text("Automatic access is not connected. Verified creators can share a public post link.")
+                    } else {
+                        Text("Try another source or change your topics.")
+                    }
+                } actions: {
+                    if source != "All sources" { Button("All sources") { source = "All sources" } }
+                    Button("Choose topics") { store.panel = .preferences }.buttonStyle(.bordered)
+                }.padding(.top, 70)
+            }
         }
         .refreshable { await store.reload() }
         .onChange(of: store.interests) { active = "All" }
@@ -240,12 +236,9 @@ struct SearchPage: View {
             }
     }
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                OfflineBanner()
-                if results.isEmpty { ContentUnavailableView.search(text: query) }
-                StoryRows(stories: results)
-            }.frame(maxWidth: 710).padding(20).frame(maxWidth: .infinity)
+        DiscoverList(stories: results) { empty in
+            OfflineBanner()
+            if empty { ContentUnavailableView.search(text: query) }
         }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Search stories").navigationBarTitleDisplayMode(.inline)
@@ -255,9 +248,67 @@ struct SearchPage: View {
     }
 }
 
+/// Native list swipes keep horizontal gestures separate from the article
+/// and bookmark buttons. The Saved and My posts pages never opt in.
+private struct DiscoverList<Header: View>: View {
+    @Environment(NewsStore.self) private var store
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    let stories: [Story]
+    @ViewBuilder let header: (Bool) -> Header
+    @State private var recent: Story?
+
+    var body: some View {
+        let hidden = store.dismissedIDs
+        let visible = hidden.isEmpty ? stories : stories.filter { !hidden.contains($0.id) || !$0.canDismiss }
+        List {
+            VStack(alignment: .leading, spacing: 14) { header(visible.isEmpty) }
+                .buttonStyle(.plain)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                .listRowBackground(Color.clear)
+            StoryRows(stories: visible) { story in
+                store.setDismissed(story, hidden: true)
+                recent = story
+            }
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 14, leading: 20, bottom: 0, trailing: 20))
+            .listRowBackground(Color.clear)
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .frame(maxWidth: 750).frame(maxWidth: .infinity)
+        .safeAreaInset(edge: .bottom) {
+            if let recent, hidden.contains(recent.id) {
+                HStack(spacing: 12) {
+                    Label("Story hidden", systemImage: "eye.slash").font(.subheadline)
+                    Spacer()
+                    Button("Undo") {
+                        store.setDismissed(recent, hidden: false)
+                        self.recent = nil
+                    }
+                    .font(.subheadline.bold())
+                    .frame(minHeight: 44)
+                    .accessibilityHint(recent.title)
+                    .accessibilityIdentifier("dismiss.undo")
+                }
+                .padding(.horizontal, 18).padding(.vertical, 4)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .frame(maxWidth: 680).padding(.horizontal, 16).padding(.bottom, 8)
+                .task(id: recent.id) {
+                    do { try await Task.sleep(for: .seconds(voiceOver ? 30 : 8)) } catch { return }
+                    if self.recent?.id == recent.id { self.recent = nil }
+                }
+            }
+        }
+        .onChange(of: ObjectIdentifier(store.api)) { recent = nil }
+        .onChange(of: store.me.id) { recent = nil }
+    }
+}
+
 struct StoryRows: View {
     @Environment(NewsStore.self) private var store
     let stories: [Story]
+    var hide: ((Story) -> Void)? = nil
     var body: some View {
         let covers = Story.coverIDs(in: stories)
         ForEach(stories) { item in
@@ -314,9 +365,26 @@ struct StoryRows: View {
                 HStack {
                     Origin(story: item)
                     Spacer(minLength: 1)
-                    SaveButton(story: item)
+                    if let hide, item.canDismiss {
+                        Menu {
+                            Button("Not interested", systemImage: "eye.slash") { hide(item) }
+                        } label: {
+                            Image(systemName: "ellipsis").foregroundStyle(Color.mutedInk)
+                                .frame(width: 40, height: 42)
+                        }
+                        .accessibilityLabel("Story options")
+                        .accessibilityIdentifier("options." + item.id)
+                    }
+                    SaveButton(story: item).buttonStyle(.plain)
                 }.padding(.top, 5)
                 Divider().padding(.top, 12)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                if let hide, item.canDismiss {
+                    Button("Not interested", systemImage: "eye.slash") { hide(item) }
+                        .tint(.orange)
+                        .accessibilityIdentifier("dismiss." + item.id)
+                }
             }
         }
     }

@@ -43,7 +43,7 @@ struct ComposerView: View {
 
     private enum Field { case title, story }
     private enum WritingSheet: String, Identifiable {
-        case proofread, translate, replace
+        case proofread, translate, replace, format, gemma
         var id: String { rawValue }
     }
     private let accent = Color(red: 219 / 255, green: 55 / 255, blue: 45 / 255)
@@ -112,6 +112,9 @@ struct ComposerView: View {
                 case .proofread: ProofreadSheet(text: draft.text, apply: updateText)
                 case .translate: TranslationSheet(text: draft.text.trimmed, apply: updateText)
                 case .replace: ReplaceWordsSheet(text: draft.text, apply: updateText)
+                case .format: ParagraphSheet(text: draft.text, format: draft.format, apply: updateText)
+                case .gemma:
+                    GemmaSheet(text: draft.text.trimmed, format: draft.format, apply: updateText)
                 }
             }.tint(accent)
         }
@@ -206,9 +209,7 @@ struct ComposerView: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                Button {
-                    if let previous = history.popLast() { draft.text = previous.before }
-                } label: {
+                Button(action: undoToolEdit) {
                     Label("Undo last tool edit", systemImage: "arrow.uturn.backward")
                 }.disabled(history.last?.after != draft.text)
                 Button {
@@ -303,6 +304,10 @@ struct ComposerView: View {
     private var writingFields: some View {
         let final = draft.finalText
         return VStack(alignment: .leading, spacing: 12) {
+            if history.last?.after == draft.text {
+                Button("Undo last tool edit", systemImage: "arrow.uturn.backward", action: undoToolEdit)
+                    .font(.subheadline).accessibilityIdentifier("composer.undo")
+            }
             wordCounter("Headline", count: final.title.count, limit: ComposerDraft.maximumTitle)
             TextField("Write a headline", text: $draft.text.title, axis: .vertical)
                 .font(.system(.title2, design: draft.format == .long ? .serif : .default, weight: .bold))
@@ -367,11 +372,11 @@ struct ComposerView: View {
         VStack(spacing: 0) {
             Divider()
             HStack(spacing: 12) {
-                toolButton("Format", icon: "text.alignleft") {
-                    focus = nil
-                    let formatted = draft.text.formatted
-                    notice = formatted == draft.text ? "Already formatted" : "Formatted"
-                    updateText(formatted)
+                toolButton("Format", icon: "text.alignleft") { showTool(.format) }
+                if !draftOnly, store.library?.gemmaEditorEnabled == true, store.syncKey != nil, store.online == true {
+                    toolButton("Gemma", icon: "wand.and.stars") { showTool(.gemma) }
+                        .accessibilityLabel("Edit with Gemma")
+                        .accessibilityIdentifier("composer.gemma")
                 }
                 toolButton("AI proofread", icon: "sparkles") { showTool(.proofread) }
                 toolButton("Translate", icon: "translate") { showTool(.translate) }
@@ -407,6 +412,11 @@ struct ComposerView: View {
     private func showTool(_ sheet: WritingSheet) {
         focus = nil
         tool = sheet
+    }
+
+    private func undoToolEdit() {
+        guard history.last?.after == draft.text, let previous = history.popLast() else { return }
+        draft.text = previous.before
     }
 
     private func updateText(_ value: Manuscript) {

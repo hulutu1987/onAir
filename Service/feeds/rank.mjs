@@ -7,7 +7,11 @@ const aliases = [
   ['unitedstates', /美国|美方|美军|白宫|\bunited states\b|\bus\b|\bu\.s\b|\bamerican?s?\b|\bwhite house\b/g],
   ['china', /中国|中方|\bchinese\b/g],
   ['russia', /俄罗斯|俄国|俄方|俄军|\brussians?\b/g],
-  ['ukraine', /乌克兰|乌军|乌方|\bukrainians?\b/g],
+  ['ukraine', /乌克兰|烏克蘭|乌军|乌方|\bukrainians?\b/g],
+  ['kyiv', /基[辅輔]|\bkiev\b/g], ['moscow', /莫斯科/g],
+  ['chad', /乍得|查德|\bchadians?\b/g], ['boko haram', /博科圣地|博科聖地/g],
+  ['cuba', /古巴|\bcubans?\b/g], ['warship', /军舰|軍艦|战舰|戰艦|\bwarships?\b/g],
+  ['pakistan', /巴基斯坦|\bpakistanis?\b/g], ['islamabad', /伊斯兰堡|伊斯蘭堡/g],
   ['uk', /英国|英方|\bu\.k\b|\bbritain\b|\bbritish\b/g],
   ['iceland', /冰岛|\bicelandic\b/g], ['egypt', /埃及|\begyptian\b/g], ['sudan', /苏丹|\bsudanese\b/g],
   ['japan', /日本|日方|\bjapanese\b/g],
@@ -25,7 +29,7 @@ const aliases = [
   ['blockade', /封锁|\bblockades?\b/g], ['missile', /飞弹|导弹|\bmissiles?\b/g],
   ['patriot', /爱国者(?=.{0,5}(?:导弹|飞弹|防空|系统|阵地))/g],
   ['irgc', /(?:伊斯兰)?革命卫队/g], ['drone', /无人机|\bdrones?\b/g],
-  ['ceasefire', /停火|\bcease-?fire\b/g], ['militarybase', /军事基地|\bmilitary base\b/g],
+  ['ceasefire', /停火|休战|休戰|\b(?:cease[ -]?fire|truce)\b/g], ['militarybase', /军事基地|\bmilitary base\b/g],
   ['bitcoin', /比特币|\bbtc\b/g], ['ethereum', /以太坊|\beth\b/g],
   ['interestrate', /利率|\binterest rates?\b/g], ['inflation', /通货膨胀|通胀/g],
   ['centralbank', /央行|中央银行|\bcentral banks?\b/g],
@@ -49,7 +53,7 @@ const aliases = [
   ['earthquake', /地震|\bquake\b/g], ['flood', /洪水|洪灾|\bfloods\b/g],
   ['oil', /石油|原油/g], ['nuclear', /核武|核能|核电/g]
 ]
-const stop = new Set('from that into with after amid during over about their this says will what have than they could year more news live first some does when into before still most country president people killed death dead several 暂时 表示 宣布 消息 报道 全球 最新 已经 今年 首次 国际 世界 发生 目前 进行 计划 通过 成为 指出 总统 可能 影响 将会 希望 继续 如何 关注 中国新闻 当地 时间 今天 第二 第一'.split(' '))
+const stop = new Set('from that into with after amid during over about their this says will what have than they could year more news live report reports first some does when into before still most country president people killed death dead several 暂时 表示 宣布 消息 报道 全球 最新 已经 今年 首次 国际 世界 发生 目前 进行 计划 通过 成为 指出 总统 可能 影响 将会 希望 继续 如何 关注 中国新闻 当地 时间 今天 第二 第一'.split(' '))
 const segment = new Intl.Segmenter('zh', {granularity:'word'})
 const geopolitical = new Set(['unitedstates','china','russia','ukraine','uk','japan','europe','germany','france','india','iran','israel','taiwan','gaza','serbia','lebanon','former','pm','attack','arrest','trump','putin','ai','chip'])
 
@@ -120,11 +124,14 @@ const newscycle = 30 * minute
 
 // A translated location plus a distinctive event is useful for suppressing a
 // second Home slot. It is not enough evidence to merge the articles' text.
-const places = new Set('unitedstates china russia ukraine uk iceland egypt sudan japan europe germany france india iran israel gaza lebanon beirut serbia taiwan kerch crimea'.split(' '))
-const events = new Set(['earthquake','explosion','flood','election','sanction','wedding','arrest'])
+const places = new Set('unitedstates china russia ukraine uk iceland egypt sudan japan europe germany france india iran israel gaza lebanon beirut serbia taiwan kerch crimea chad kyiv moscow islamabad pakistan cuba'.split(' '))
+const events = new Set(['earthquake','explosion','flood','election','sanction','wedding','arrest','ceasefire'])
 function sameEvent(a,b) {
   if(a.links.some(link=>b.links.includes(link))) return true
-  if (match(a,b)) return true
+  if (match(a,b) || a.headline===b.headline) return true
+  // A screened companion headline can bridge differently worded titles.
+  // This affects placement only, never merge body text via a third article.
+  if (a.reports.some(r=>match(r,b)) || b.reports.some(r=>match(r,a)))return true
   if (Math.abs(a.date-b.date)>2*3600_000 || a.language===b.language) return false
   let place=false, event=false
   for(const word of a.words) if(b.words.has(word)) {
@@ -176,7 +183,8 @@ function entry(row,now) {
   const disputed=row.review?.status==='flagged'
   const tier=(age>1440 ? 6 : age>120 ? 3 : 0)+(feature?1:0)
   const name=publisher(row.source)
-  const outlets=new Set([name]), texts=new Set([distinctText(row.title)])
+  const headline=distinctText(row.title)
+  const outlets=new Set([name]), texts=new Set([headline]), reports=[]
   // Personal posts are links for readers, not independent desks or
   // shared news URLs for clustering the next edition.
   const related=(row.related??[]).filter(ref=>ref.platform!=='X'&&ref.platform!=='Truth Social')
@@ -184,12 +192,14 @@ function entry(row,now) {
   // Copies of the same wire headline do not each earn a coverage bonus.
   if(!disputed) for(const r of related) {
     const text=distinctText(r.title)
-    if(!texts.has(text) && Math.abs(date-Date.parse(r.publishedAt))<=newscycle) {
+    const at=Date.parse(r.publishedAt)
+    if(!texts.has(text) && Math.abs(date-at)<=newscycle) {
       outlets.add(publisher(r.source))
+      if(r.source&&publisher(r.source)!==name)reports.push({title:r.title,date:at,words:keywords(r.title)})
       texts.add(text)
     }
   }
-  return {row, date, age, name, language, tier, outlets, texts, disputed,links,
+  return {row, date, age, name, language, tier, outlets, texts, disputed,links,headline,reports,
     title:row.title, topic:row.topic, words:keywords(row.title)}
 }
 
@@ -232,14 +242,20 @@ function score(entries, activity) {
     const trend=hot && !unverified && Number.isFinite(meta.trendBoost)?Math.min(45,Math.max(0,meta.trendBoost)):0
     const feedback=hot && !unverified && Number.isFinite(meta.readerBoost)?Math.min(7,Math.max(-7,meta.readerBoost)):0
     const lift=e.disputed?0:(hot?5:7)*Math.log2(1+evidence)+pace*(unverified?1:3)+interest+trend+feedback
-    e.value= -age*(hot ? .65 : 1) - (e.disputed?12:0) + placement + scope + (known?2:unverified?-4:0) + lift*2**(-age/60)
+    // Give a corroborated, active story a little longer to compete with
+    // incoming single-source posts. Publication time and expiry do not move.
+    const corroborated=known&&!e.disputed&&(meta.searchMarkets>=2 ||
+      meta.searchMarkets>=1&&meta.trendPlatforms>=1 || evidence>=2)
+    const heat=corroborated ? Math.min(1,trend/20) : 0
+    const recency=hot ? .65*age-.24*Math.min(age,60)*heat*2**(-age/90) : age
+    e.value= -recency - (e.disputed?12:0) + placement + scope + (known?2:unverified?-4:0) + lift*2**(-age/60)
     e.explanation={recentSources:evidence+1,networkMomentum:!e.disputed && pace>=.6,readerInterest:!e.disputed && interest>0}
   }
 }
 
 // A greedy choice updates the marginal value of the next story. Soft penalties
 // yield to a sufficiently new event. Hard limits relax only to fill an edition.
-function choose(entries, preferEnglish, preferred=[]) {
+function choose(entries, preferEnglish, preferred=[], storeEnglish=false) {
   const seen=new Map(), picked=[], excluded=new Set()
   const count=k=>seen.get(k)??0
   const hot=entries.some(e=>e.row.ranking?.version===3)
@@ -258,8 +274,13 @@ function choose(entries, preferEnglish, preferred=[]) {
       const [p,n,t,r]=e.keys
       const capped=count(p)>=2 || (n && count(n)>=2)
       const en=preferEnglish && !e.disputed && e.tier===0 && (e.age<=30 || hot && e.row.ranking?.trendBoost>=15) && e.language==='en'
-      const bucket=e.preferred>=0 ? e.preferred-10 : e.tier*3 + (capped?2:en?0:1)
-      const utility=e.value-3.5*count(p)-count(n)-Math.min(3,count(t))-Math.min(3,count(r))
+      const bucket=storeEnglish&&capped ? Infinity : e.preferred>=0 ? e.preferred-preferred.length :
+        e.tier*3 + (capped?2:en?0:1)
+      // Prefer a comparable story from another region after two selections.
+      // 'Global' describes no single region. Do not force a regional quota.
+      const repeat=hot && e.row.region && e.row.region!=='全球' ? Math.max(0,count(r)-1) : 0
+      const utility=e.value-3.5*count(p)-count(n)-Math.min(3,count(t))-Math.min(3,count(r))-
+        Math.min(9,2.5*repeat)
       if (!best || bucket<best.bucket || (bucket===best.bucket && utility>best.utility))
         best={e,bucket,utility}
     }
@@ -272,7 +293,7 @@ function choose(entries, preferEnglish, preferred=[]) {
   }
   // Preserve the selected order for trends. Older readers can still replay
   // the chronological order of previous editions without reinterpreting it.
-  return hot?picked:picked.sort((a,b)=>b.date-a.date || b.value-a.value || a.order-b.order)
+  return hot||storeEnglish?picked:picked.sort((a,b)=>b.date-a.date || b.value-a.value || a.order-b.order)
 }
 
 function arrange(rows,now,limit,activity) {
@@ -353,6 +374,14 @@ export function rankNews(rows,now=Date.now(),limit=160,trends) {
 // fill a gap with a second presentation of the same story.
 export function rankScreened(items,now=Date.now(),limit=160,activity) {
   return arrange(items.filter(x=>x.review?.safety==='passed' && Date.parse(x.publishedAt)<=now),now,limit,activity)
+}
+
+// Fill a partial English edition using the same event, source and region
+// rules. Keep previously published slots ahead of new collector choices.
+export function englishLeads(stories,now,preferred) {
+  const entries=stories.map(row=>entry(row,now))
+  score(entries)
+  return choose(entries,true,preferred,true).map(e=>e.row.id)
 }
 
 // Keep pictured leaders in their original order. Fill only vacant slots with

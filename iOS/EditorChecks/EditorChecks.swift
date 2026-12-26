@@ -7,10 +7,45 @@ import UniformTypeIdentifiers
 struct EditorChecks {
     static func main() async throws {
         checkText()
+        checkParagraphTools()
         await checkSuggestions()
         try await checkStorage()
         await checkPictures()
         print("All editor checks passed.")
+    }
+
+    static func checkParagraphTools() {
+        let source = Manuscript(title: "News", body: "  2026. Forecast\n\n-3.5% growth\n• 東京\n> Source")
+        let bullets = ParagraphTool.bullets.apply(source)
+        precondition(bullets.body == "• 2026. Forecast\n• -3.5% growth\n• 東京\n• Source")
+        let numbers = ParagraphTool.numbers.apply(bullets)
+        precondition(numbers.body == "1. 2026. Forecast\n2. -3.5% growth\n3. 東京\n4. Source")
+        precondition(ParagraphTool.quote.apply(numbers).body == "> 2026. Forecast\n> -3.5% growth\n> 東京\n> Source")
+        precondition(ParagraphTool.clear.apply(numbers).body == "2026. Forecast\n-3.5% growth\n東京\nSource")
+        for tool in ParagraphTool.allCases {
+            let first = tool.apply(source)
+            precondition(tool.apply(first) == first && first.title == source.title)
+        }
+        let cjk = String(repeating: "新闻", count: 61) + "。”"
+        let latin = String(repeating: "news ", count: 25) + "See https://example.org?a=3.57."
+        let text = Manuscript(title: "Story", body: cjk + latin + " More here.")
+        precondition(ParagraphTool.split.apply(text).body == cjk + "\n" + latin + "\nMore here.")
+        precondition(Manuscript().gemmaPayload(format: .short, consent: true) == nil)
+        precondition(!Manuscript(title: "Draft", body: "A\u{202E}B").validForGemma(.short))
+        let dense = Manuscript(title: "Draft", body: String(repeating: "🇨🇦", count: 1_200))
+        precondition(dense.withinLimits(.long) && !dense.validForGemma(.long))
+        precondition(source.gemmaPayload(format: .short, consent: false) == nil)
+        let payload = source.gemmaPayload(format: .medium, consent: true)!
+        precondition(Set(payload.keys) == ["title", "body", "format", "consent"])
+        precondition(payload["format"] as? String == "medium" && payload["consent"] as? Bool == true)
+        for format in NewsFormat.allCases {
+            let full = Manuscript(title: "Exact", body: String(repeating: "🇨🇦", count: format.limit))
+            precondition(full.withinLimits(format))
+            let over = ParagraphTool.bullets.apply(full)
+            precondition(!over.withinLimits(format) && over.gemmaPayload(format: format, consent: true) == nil)
+            precondition(ParagraphTool.clear.apply(over) == full)
+        }
+        print("Passed multilingual paragraph tools, sentence breaks, no truncation and consent-only Gemma fields.")
     }
 
     static func checkText() {

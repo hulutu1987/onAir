@@ -13,8 +13,8 @@ android {
         applicationId "com.example.onair"
         minSdk 29
         targetSdk 36
-        versionCode 16
-        versionName "1.0.14"
+        versionCode 17
+        versionName "1.2.0"
         buildConfigField "boolean", "PUBLIC_EDITION", "false"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

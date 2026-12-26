@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {check} from '../fields.mjs'
-import {personalize} from './recommendations.mjs'
+import {dismissedIDs,personalize} from './recommendations.mjs'
 import {inWindow} from '../feeds/wire.mjs'
 
 // The collector normally delivers a publication every two minutes. Keep the
@@ -40,6 +40,9 @@ export function readerFeedResponse({store,library},req,user,feed,common) {
   feed.revision=store.revision
   feed.libraryRevision=library.revision(user)
   feed.hiddenMediaIDs=excluded(store,feed)
+  // Home and Live keep their shared editions. New clients filter only ordinary lists.
+  feed.supportsDismissals=true
+  feed.dismissedIDs=dismissedIDs(store.db,user)
   personalize(store.db,user,feed)
   // Hash the actual personalized body. Time alone can expire bulletins,
   // change a supervisor's eligibility or move the daily points window.

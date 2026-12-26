@@ -223,7 +223,8 @@ internal class NewsService(private val app:Application, private val hasCloud:Boo
     }
     suspend fun libraryCall(base:String,storage:String,path:String,method:String="GET",body:JSONObject?=null) =
         withContext(Dispatchers.IO) {
-            require(base==community && (path=="library" || path.matches(Regex("library/photos/[0-9a-f]{64}"))))
+            require(base == community && (path == "library" || path.matches(Regex("library/photos/[0-9a-f]{64}")) ||
+                (path == "editor/gemma" && method == "POST" && body?.opt("consent") == true)))
             val auth=mutex.withLock {
                 check(dataKey(base)==storage)
                 val token=checkNotNull(sessions[vault.active(base)])
@@ -231,7 +232,13 @@ internal class NewsService(private val app:Application, private val hasCloud:Boo
                 token
             }
             ensureActive()
-            send(base,path,method,body,auth)
+            val reply = send(base,path,method,body,auth)
+            // A switch away and back can reuse the same storage slot with
+            // another session. Do not accept replies from the previous one.
+            mutex.withLock {
+                check(dataKey(base) == storage && sessions[vault.active(base)] == auth && confirmedToken == auth)
+            }
+            reply
         }
 
     // Creator clips always use the active account service. Only a private

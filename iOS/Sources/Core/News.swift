@@ -206,6 +206,11 @@ struct Story: Codable, Identifiable {
     var vote: String?
     var hasReposted: Bool?
     var canonical: String { originalID ?? id }
+    var canDismiss: Bool {
+        (kind == "media" || kind == nil) && owner == nil && submittedBy == nil && originalID == nil
+            && linkShared != true
+            && id.range(of: #"^feed-[a-f0-9]{24}\z"#, options: .regularExpression) != nil
+    }
     var owner: Publisher? { forwardedBy ?? author }
     func ownReport(_ reader: String) -> Bool {
         author?.id == reader || submittedBy?.id == reader
@@ -297,6 +302,8 @@ struct EditionStatus: Codable {
 
 struct Feed: Codable {
     var hiddenMediaIDs: [String]? = nil
+    var dismissedIDs: [String]? = nil
+    var supportsDismissals: Bool? = nil
     var libraryRevision: Int? = nil
     let revision: Int?
     let editionOrigin: String?

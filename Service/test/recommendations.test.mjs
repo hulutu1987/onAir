@@ -199,3 +199,100 @@ test('a burst of bookmarks leaves room for discovery without overriding single-t
   assert.equal(selected.stories.filter(item=>item.topic==='科技').length,16)
   assert.deepEqual(ids(selected.stories.filter(item=>item.topic!=='科技')),ids(media.filter(item=>item.topic!=='科技')))
 })
+
+test('dismissals sync privately and suppress the prior bookmark signal until restored',async t=>{
+  const {a,b,db,library,media} = fixture(t)
+  const target=media[13], id=target.id
+  a.update({add:[{id}]})
+  const before=await a.response(), baseline=await before.json()
+  const hide={operationID:randomUUID(),dismiss:id}
+  a.update(hide)
+  a.update(hide)
+  assert.equal(library.snapshot(a.id).revision,2)
+  const after=await a.response(before.headers.get('etag'))
+  assert.equal(after.status,200)
+  const feed=await after.json()
+  assert.equal(feed.supportsDismissals,true)
+  assert.deepEqual(feed.dismissedIDs,[id])
+  assert.deepEqual(feed.hiddenMediaIDs,baseline.hiddenMediaIDs)
+  assert.deepEqual(ids(feed.top),ids(baseline.top))
+  assert.ok(feed.stories.some(row=>row.id===id))
+  assert.deepEqual(ids(library.snapshot(a.id).bookmarks),[id])
+  assert.deepEqual((await b.feed()).dismissedIDs,[])
+  assert.equal(preferences(db,b.id,now),null)
+  a.update({dismiss:id})
+  assert.deepEqual(preferences(db,a.id,now).topics.get(target.topic),{dismiss:1})
+  assert.equal(preferences(db,a.id,now+7*day).topics.get(target.topic).dismiss,0.5)
+  assert.equal(preferences(db,a.id,now+31*day),null)
+  assert.deepEqual(library.snapshot(a.id).dismissedIDs,[id])
+  a.update({restore:id})
+  a.update(hide) // an old retry must not undo a more recent restore
+  assert.deepEqual(library.snapshot(a.id).dismissedIDs,[])
+  assert.ok(preferences(db,a.id,now).topics.get(target.topic).save>0)
+  assert.deepEqual(ids((await a.feed()).stories),ids(baseline.stories))
+})
+
+test('a hide lowers similar media without manipulating reports, votes, global ranking or breaking alerts',async t=>{
+  const {a,cold,db,library,wire,queue}=fixture(t)
+  a.connect('android')
+  a.update({dismiss:wire[0].id})
+  const feed=await a.feed(), neutral=await cold.feed()
+  const rank=(f,id)=>f.stories.findIndex(x=>x.id===id)
+  const similar=neutral.stories[10].id
+  assert.ok(rank(feed,similar)>rank(neutral,similar))
+  assert.ok(rank(feed,similar)-rank(neutral,similar)<=5)
+  const unrelated=f=>ids(f.stories.filter(s=>s.topic!==wire[0].topic&&s.source!==wire[0].source))
+  assert.deepEqual(unrelated(feed),unrelated(neutral))
+  assert.equal(db.prepare('SELECT count(*) n FROM reports').get().n,0)
+  assert.equal(db.prepare('SELECT count(*) n FROM nm_ratings').get().n,0)
+  assert.equal(feed.wire[0].recommendAlert,false)
+  assert.equal(neutral.wire[0].recommendAlert,undefined)
+  assert.deepEqual(ids(feed.top),ids(neutral.top))
+  assert.deepEqual(ids(feed.wire),ids(neutral.wire))
+  queue.enqueue(wire,now)
+  const deliveries=[]
+  await queue.drain(async (_,msg)=>{deliveries.push(msg.id);return 'sent'},now)
+  assert.deepEqual(deliveries.sort(),ids(feed.wire.filter(x=>x.recommendAlert!==false)).sort())
+  assert.equal(queue.enqueue(wire.map((x,i)=>i===0?{...x,priority:'breaking'}:x),now+1000),1)
+  assert.deepEqual(library.snapshot(a.id).dismissedIDs,[wire[0].id])
+})
+
+test('opt-out still hides an exact item and stops queued important alerts without later learning it',async t=>{
+  const {a,db,queue,wire}=fixture(t)
+  a.connect('ios')
+  a.update({settings:{personalizedNews:false},dismiss:wire[0].id})
+  assert.equal(queue.enqueue(wire,now),wire.length-1)
+  a.update({dismiss:wire[1].id})
+  a.update({dismiss:wire[4].id}) // breaking
+  const feed=await a.feed()
+  assert.deepEqual(feed.wire.map(x=>x.recommendAlert),[false,false,undefined,undefined,undefined])
+  const delivered=[]
+  await queue.drain(async (_,msg)=>{delivered.push(msg.id);return 'sent'},now)
+  assert.deepEqual(delivered.sort(),ids(wire.slice(2)).sort())
+  a.update({settings:{personalizedNews:true}})
+  assert.equal(preferences(db,a.id,now),null)
+  assert.equal((await a.feed()).wire[1].recommendAlert,false)
+})
+
+test('only valid, visible media may be dismissed and history is capped and account-bound',t=>{
+  const {a,b,db,media,library,store}=fixture(t)
+  const id=media[0].id
+  for(const change of [{dismiss:id,restore:id},{dismiss:id,migrate:true},{dismiss:'post-'+randomUUID()},
+      {restore:[id]},{dismiss:null},{dismiss:'feed-123'}])assert.throws(()=>a.update(change),{status:400})
+  assert.equal(library.snapshot(a.id).revision,0)
+  a.update({dismiss:'feed-'+'a'.repeat(24)})
+  store.report(a.id,id,'No')
+  a.update({dismiss:id})
+  assert.deepEqual(library.snapshot(a.id).dismissedIDs,[])
+  b.update({dismiss:id})
+  assert.deepEqual(library.snapshot(b.id).dismissedIDs,[id])
+  const insert=db.prepare("INSERT INTO stories(id,kind,payload,publishedAt) VALUES(?,'media',?,?)")
+  const more=Array.from({length:1002},(_,i)=>'feed-'+(i+1).toString(16).padStart(24,'0'))
+  for(const id of more){
+    insert.run(id,JSON.stringify({...media[0],id}),media[0].publishedAt)
+    a.update({dismiss:id})
+  }
+  assert.deepEqual(library.snapshot(a.id).dismissedIDs,more.slice(-1000).reverse())
+  db.prepare('DELETE FROM users WHERE id=?').run(a.id)
+  assert.equal(db.prepare('SELECT count(*) n FROM library_dismissed').get().n,1)
+})

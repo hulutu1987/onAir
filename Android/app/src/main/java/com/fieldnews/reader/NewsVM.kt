@@ -199,6 +199,23 @@ class NewsVM(private val app:Application):AndroidViewModel(app) {
     }
     private fun scoped(key:String) = if(base==service.community) "reader-"+storageKey.keyDigest()+"-"+key else key
     private var libraryRanking = LibraryRanking()
+    private val localDismissalsKey get() = "dismissed-" + storageKey.keyDigest()
+    internal var dismissedIDs by mutableStateOf(emptySet<String>())
+        private set
+    internal var gemmaEditorEnabled by mutableStateOf(false)
+        private set
+
+    internal fun dismissStory(id: String, hide: Boolean) {
+        if (switchingAccount || !wireAlertID.matches(id)) return
+        val sync = library
+        if (sync != null) {
+            sync.dismiss(id, hide)
+            dismissedIDs = sync.dismissedIDs
+        } else {
+            dismissedIDs = if (hide) dismissedIDs + id else dismissedIDs - id
+            prefs.edit { putStringSet(localDismissalsKey, dismissedIDs) }
+        }
+    }
     internal var supportsPersonalizedNews by mutableStateOf(false)
         private set
     private fun restoreLibrary() {
@@ -230,10 +247,14 @@ class NewsVM(private val app:Application):AndroidViewModel(app) {
         }
         library=if(hostedAccount) LibrarySync(app,viewModelScope,service,base,storageKey,
             bookmarks,oldTopics,oldSettings,::applyLibrary) else null
+        dismissedIDs = library?.dismissedIDs ?: prefs.getStringSet(localDismissalsKey, null).orEmpty()
+        gemmaEditorEnabled = false
     }
     private fun applyLibrary(snapshot:JSONObject) {
         val edit=prefs.edit()
         val settings=snapshot.getJSONObject("settings")
+        gemmaEditorEnabled = snapshot.opt("gemmaEditorEnabled") == true
+        library?.let { dismissedIDs = it.dismissedIDs }
         val personalization = snapshot.accountPersonalization()
         supportsPersonalizedNews = personalization != null
         if (personalization != null && !settings.has("personalizedNews")) {
@@ -739,7 +760,10 @@ class NewsVM(private val app:Application):AndroidViewModel(app) {
                 if(community && !usedCloud) {
                     DevicePush.attach(app,storageKey,reader.str("id"),alerts,interests)
                     libraryRanking.feedRevision = feed.optLong("libraryRevision", -1L)
-                    library?.feed(libraryRanking.feedRevision)
+                    library?.let {
+                        it.feed(libraryRanking.feedRevision, feed)
+                        dismissedIDs = it.dismissedIDs
+                    }
                 }
                 else if(!usedCloud) {
                     bookmarks=bookmarks.mapNotNull {byID[it.str("id")] ?: it.takeIf {old->old.ownerId().isBlank()}}
@@ -840,7 +864,7 @@ class NewsVM(private val app:Application):AndroidViewModel(app) {
             if (BuildConfig.PUBLIC_EDITION) consent.set(me.str("id"), false)
             service.signOut(base)
             library?.erase()
-            val edit=prefs.edit().remove("saved-"+key.keyDigest()).remove(hiddenKey)
+            val edit=prefs.edit().remove("saved-"+key.keyDigest()).remove(hiddenKey).remove(localDismissalsKey)
             for(field in readerSettings+listOf("topics","push","liveTopics")) edit.remove(scoped(field))
             edit.apply()
             clearEditorialDraft(app,key)

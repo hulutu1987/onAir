@@ -168,3 +168,20 @@ test('old success cannot qualify a held URL after a publisher changes its headli
   assert.equal(revised.ready(rows[0]),false)
   assert.equal(revised.ready(changed),false)
 })
+
+test('early reading checks reserve space for timely cross-market signals under the existing limit',async()=>{
+  const rows=fixture()
+  const held=rows[1]
+  const hot=rows.at(-1),expired=rows.at(-2),single=rows.at(-3)
+  for(const item of [hot,expired,single])Object.assign(item.ranking,{searchMarkets:2,trendBoost:18})
+  expired.publishedAt=iso(now-121*60000)
+  single.ranking.searchMarkets=1
+  const examined=[]
+  const reading=await read(rows,[],{previous:{rows:[held],since:iso(now-10*60000)},
+    check:async pages=>{examined.push(...pages.map(p=>p.url));return pages.map(()=>ok)}})
+  assert.equal(examined[0],held.url)
+  assert.equal(examined[1],hot.url)
+  assert.ok(!examined.includes(expired.url) && !examined.includes(single.url))
+  assert.ok(reading.ready(hot))
+  assert.equal(reading.stats.examined,4)
+})

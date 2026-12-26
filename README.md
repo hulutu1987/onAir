@@ -59,8 +59,8 @@ Captured on Pixel 9a and iPhone. Select a screen for the full-size image.
 ## What you can run
 
 - **Read.** Open a headline for the full article, credited images, related coverage and video. Use **Show original** to switch back from a device translation. When the publisher’s page is unavailable, the app can show a report matched to the same event from another outlet. It identifies the source of the text and links to both publishers. If no complete report is available, you can open the publisher’s page from the summary.
-- **Follow.** Choose interests, filter the text wire and set quiet hours. The ranking service uses recency, geography, independent coverage, trends and reader feedback.
-- **Report.** Write short, medium or long reports with photos or video, save drafts and export credited images and PDFs. The hosted service handles creator verification, comments, ratings, reports and moderation.
+- **Follow.** Choose interests, filter the text wire and set quiet hours. Swipe left on a media report in **Interests** or **Search** to hide it. Tap **Undo** to bring it back. The [ranking service](docs/recommendations.md) weighs search interest across regions and independent reporting, and groups coverage of the same event.
+- **Report.** Write short, medium or long reports with photos or video, save drafts and export credited images and PDFs. Clean up paragraphs, split long ones, make lists or format quotes locally. With your confirmation, **Google Gemma 4** on Cloudflare can suggest copyedits for review. You decide what to apply. The hosted service handles creator verification, comments, ratings, reports and moderation.
 - **Sync.** Pair devices to share saved stories, drafts, preferences and account state across platforms. Host the collector, ranking service, community API and web reader under your own accounts.
 
 The default mobile endpoints end in `.invalid`. A fresh build never connects to the maintainer’s account service. The repository contains the applications, backend, deployment tooling and tests. You provide live sources, hosting and any credentials required by the features you enable.

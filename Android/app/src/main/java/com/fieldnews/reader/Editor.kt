@@ -58,6 +58,8 @@ fun Editor(vm: NewsVM, close: () -> Unit, verify: () -> Unit, published: (String
     var notice by remember { mutableStateOf("") }
     var preview by rememberSaveable { mutableStateOf(false) }
     var tool by remember { mutableStateOf<EditorialTool?>(null) }
+    var formats by remember(storage) { mutableStateOf(false) }
+    var gemma by remember(storage) { mutableStateOf<GemmaEdit?>(null) }
     var showVersions by remember(storage) { mutableStateOf(false) }
     var restoreVersion by remember(storage) { mutableStateOf<DraftBackup?>(null) }
     val history = remember(storage) { mutableStateListOf<Pair<EditorText,EditorText>>() }
@@ -167,6 +169,32 @@ fun Editor(vm: NewsVM, close: () -> Unit, verify: () -> Unit, published: (String
             edit(draft.copy(text = text))
         }
     }
+    fun formatText(text: EditorText) {
+        if (!text.fits(draft.format)) {
+            error = "This edit would exceed the headline or story limit. Your draft hasn’t changed."
+            return
+        }
+        notice = if (text == draft.text) "Already formatted" else "Formatted"
+        applyText(text)
+    }
+    fun startGemma() {
+        menu = false
+        focus.clearFocus()
+        if (vm.switchingAccount || vm.library !== library || !vm.gemmaEditorEnabled) return
+        val over = draft.text.gemmaBytes() - gemmaByteLimit
+        when {
+            over > 0 -> error = "Your headline and story exceed Gemma’s 9,600 UTF-8 byte limit by $over bytes. Shorten the text to use Gemma. Your full draft is saved."
+            !draft.text.canSuggest(draft.format) -> error = "Enter a headline and story within the character limits before using Gemma."
+            else -> gemma = GemmaEdit(draft.text, draft.format)
+        }
+    }
+    fun undoTool() {
+        menu = false
+        if (history.lastOrNull()?.second == draft.text) {
+            edit(draft.copy(text = history.removeAt(history.lastIndex).first))
+            notice = "Edit undone"
+        }
+    }
     fun publish() {
         if (busy) return
         if (vm.readOnly) { finish(false); return }
@@ -241,7 +269,12 @@ fun Editor(vm: NewsVM, close: () -> Unit, verify: () -> Unit, published: (String
                     }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(text = { Text("Undo last tool edit") }, enabled = history.lastOrNull()?.second == draft.text,
-                            onClick = { menu = false; edit(draft.copy(text = history.removeAt(history.lastIndex).first)) })
+                            onClick = ::undoTool)
+                        DropdownMenuItem(text = { Text("Paragraph tools") }, enabled = draft.text.body.isNotBlank(),
+                            onClick = { menu = false; focus.clearFocus(); formats = true })
+                        if (vm.gemmaEditorEnabled && library != null) DropdownMenuItem(
+                            text = { Text("Edit with Gemma") }, enabled = vm.community && !vm.readOnly && vm.online,
+                            onClick = ::startGemma)
                         DropdownMenuItem(text = { Text("Find and replace") }, enabled = !draft.text.blank, onClick = {
                             menu = false; focus.clearFocus(); tool = EditorialTool.Replace
                         })
@@ -276,6 +309,20 @@ fun Editor(vm: NewsVM, close: () -> Unit, verify: () -> Unit, published: (String
                 HorizontalDivider()
                 EditorField("Story", draft.format.hint, draft.text.body, bodyCount, draft.format.limit, false, serif, !busy) {
                     edit(draft.copy(text = draft.text.copy(body = it)))
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AssistChip(onClick = { focus.clearFocus(); formats = true },
+                        enabled = !busy && draft.text.body.isNotBlank(), label = { Text("Paragraphs") })
+                    if (vm.gemmaEditorEnabled && library != null) {
+                        AssistChip(onClick = ::startGemma,
+                            enabled = !busy && vm.community && !vm.readOnly && vm.online && !draft.text.blank,
+                            label = { Text("Gemma") },
+                            leadingIcon = { Icon(Icons.Default.AutoAwesome, null, Modifier.size(16.dp)) })
+                    }
+                    if (history.lastOrNull()?.second == draft.text) {
+                        TextButton(onClick = ::undoTool, enabled = !busy) { Text("Undo") }
+                    }
                 }
                 if (bodyCount > draft.format.limit || titleCount > 120) {
                     Text("Your full draft is here. Shorten it or choose a longer format to publish.", color = Signal, fontSize = 13.sp)
@@ -318,9 +365,7 @@ fun Editor(vm: NewsVM, close: () -> Unit, verify: () -> Unit, published: (String
                 val enabled = !draft.text.blank && !busy
                 EditorToolButton("Format", Icons.Default.FormatAlignLeft, enabled) {
                     focus.clearFocus()
-                    val formatted = draft.text.formatted()
-                    notice = if (formatted == draft.text) "Already formatted" else "Formatted"
-                    applyText(formatted)
+                    formatText(draft.text.formatted())
                 }
                 EditorToolButton("AI proofread", Icons.Default.AutoAwesome, enabled) {
                     focus.clearFocus(); tool = EditorialTool.Spelling
@@ -338,6 +383,27 @@ fun Editor(vm: NewsVM, close: () -> Unit, verify: () -> Unit, published: (String
                 }
                 Text(status, Modifier.weight(1f), color = Muted, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.End)
             }
+        }
+    }
+    if (formats) ParagraphToolDialog(draft.text, draft.format, { formats = false }) { source, result ->
+        formats = false
+        if (draft.text == source) formatText(result)
+    }
+    if (library != null) gemma?.let { request ->
+        fun current() = !vm.switchingAccount && vm.library === library && gemma === request &&
+            draft.text == request.text && draft.format == request.format
+        key(storage, request) {
+            GemmaEditor(request, vm.community && !vm.readOnly && vm.online && vm.gemmaEditorEnabled,
+                current(), send = {
+                    check(current() && vm.gemmaEditorEnabled && vm.community && !vm.readOnly && vm.online)
+                    library.suggest(it)
+                }, discard = { gemma = null }, apply = { text ->
+                    if (current() && vm.gemmaEditorEnabled && vm.community && !vm.readOnly && vm.online) {
+                        applyText(text)
+                        notice = "Edit applied"
+                    }
+                    gemma = null
+                })
         }
     }
     if (countryPicker) CountryPicker(draft.country, { edit(draft.copy(country = it)) }, { countryPicker = false })
@@ -412,6 +478,46 @@ fun Editor(vm: NewsVM, close: () -> Unit, verify: () -> Unit, published: (String
         AlertDialog(onDismissRequest = { error = null }, title = { Text("Write a story") },
             text = { Text(reason) }, confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } })
     }
+}
+
+@Composable
+private fun ParagraphToolDialog(
+    text: EditorText, format: StoryTemplate, close: () -> Unit, apply: (EditorText, EditorText) -> Unit
+) {
+    var tool by remember(text, format) { mutableStateOf<ParagraphTool?>(null) }
+    val candidate = remember(text, tool) { tool?.apply(text) }
+    val fits = remember(candidate, format) { candidate?.fits(format) == true }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(tool?.label ?: "Paragraph tools") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (candidate == null) {
+                    Text("Choose a style to preview the story body.", color = Muted)
+                    ParagraphTool.entries.forEach { option ->
+                        DropdownMenuItem(text = { Text(option.label) }, onClick = { tool = option })
+                    }
+                } else {
+                    when {
+                        !fits -> Text("This edit would exceed the character limits. Nothing has been changed.", color = Signal)
+                        candidate == text -> Text("Already formatted", color = Muted)
+                        else -> Text("${candidate.body.editorCount()} / ${format.limit}", color = Muted)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    SelectionContainer { Text(candidate.body) }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { if (candidate == null) close() else tool = null }) {
+                Text(if (candidate == null) "Cancel" else "Back")
+            }
+        },
+        confirmButton = {
+            if (candidate != null) TextButton(enabled = candidate != text && fits,
+                onClick = { apply(text, candidate) }) { Text("Apply changes") }
+        }
+    )
 }
 
 @Composable

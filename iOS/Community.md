@@ -14,6 +14,12 @@ Your installation's service issues a session on first connection. Different depl
 
 Select **Create recovery key** in **Link devices** and save the key in a password manager. Creating a new one invalidates the old key. Use **Use recovery key** to restore access on a new phone and then generate a fresh key. Never put a recovery key or pairing code in an issue or screenshot.
 
+## Hide an article
+
+Swipe left on a publisher story in **Interests** or **Search** and choose **Not interested**. The same action is available in the story options menu. Tap **Undo** to bring it back. Your bookmarks, Home and 24h Live stay intact.
+
+The app queues offline changes for your account and syncs them when a compatible service reconnects. Earlier services keep the selection on this device. **Profile → Settings → Personalize news** controls whether choices help rank stories and select important alerts. Hiding still works when personalization is off.
+
 ## Read and contribute
 
 Reading is available without opting into contribution screening. Review the terms and screening disclosures under **Profile → Privacy & consent** before commenting, submitting a creator application or posting. You can withdraw consent there. Creator applications and video submissions require review.

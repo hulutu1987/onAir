@@ -2,6 +2,164 @@ import NaturalLanguage
 import SwiftUI
 import Translation
 
+private struct ManuscriptPreview: View {
+    let text: Manuscript
+    let format: NewsFormat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !text.title.isEmpty { Text(verbatim: text.title).font(.headline) }
+            if !text.body.isEmpty { Text(verbatim: text.body).lineSpacing(4) }
+            Text("Headline \(text.title.count)/\(ComposerDraft.maximumTitle) · \(format.label) \(text.body.count)/\(format.limit)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(text.withinLimits(format) ? Color.secondary : .red)
+        }
+        .textSelection(.enabled)
+    }
+}
+
+struct ParagraphSheet: View {
+    let text: Manuscript
+    let format: NewsFormat
+    let apply: (Manuscript) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var action = ParagraphTool.clean
+
+    var body: some View {
+        let output = action.apply(text)
+        let fits = output.withinLimits(format)
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Style", selection: $action) {
+                        ForEach(ParagraphTool.allCases) { tool in
+                            Label(tool.rawValue, systemImage: tool.symbol).tag(tool)
+                        }
+                    }.pickerStyle(.inline).labelsHidden()
+                } footer: {
+                    Text("Applies to the whole draft. Each nonempty line becomes one list item or quote.")
+                }
+                Section("Preview") {
+                    ManuscriptPreview(text: output, format: format)
+                    if !fits {
+                        Text("Shorten the draft or choose a longer format. Your text hasn’t changed.")
+                            .foregroundStyle(.red)
+                    } else if output == text {
+                        Text("No changes for this style.").foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Format")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") { apply(output); dismiss() }
+                        .disabled(!fits || output == text)
+                        .accessibilityIdentifier("composer.format.apply")
+                }
+            }
+        }
+    }
+}
+
+struct GemmaSheet: View {
+    let text: Manuscript
+    let format: NewsFormat
+    let apply: (Manuscript) -> Void
+    @Environment(NewsStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var request: Task<Void, Never>?
+    @State private var suggestion: Manuscript?
+    @State private var failure: String?
+
+    private var available: Bool {
+        store.syncKey != nil && store.online == true && store.library?.gemmaEditorEnabled == true
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let suggestion {
+                    Section {
+                        Label("Check names, quotes, numbers and facts before applying AI edits.", systemImage: "exclamationmark.circle")
+                            .font(.subheadline)
+                        ManuscriptPreview(text: suggestion, format: format)
+                    } header: {
+                        Text("Suggested edit")
+                    }
+                    Section("Original") { ManuscriptPreview(text: text, format: format) }
+                } else {
+                    Section {
+                        Text("Cloudflare runs Google Gemma 4 for onAir. Tap Send to Gemma to share the headline, story and template below for editing. This request excludes photos, video and profile details.")
+                        Text("Remove private information first. You can review the suggestion before changing your draft.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Section("To be shared") {
+                        ManuscriptPreview(text: text, format: format)
+                        if !text.validForGemma(format) {
+                            Text("Check your headline and story. Gemma needs both fields within the template limits and a combined size of 9,600 bytes or less.")
+                                .foregroundStyle(.red)
+                        } else if !available {
+                            Text("Editing is unavailable. Reconnect and try again.").foregroundStyle(.secondary)
+                        } else if request != nil {
+                            ProgressView("Editing…")
+                        } else {
+                            if let failure { Text(failure).foregroundStyle(.red) }
+                            Button("Send to Gemma") { send() }
+                                .accessibilityIdentifier("composer.gemma.send")
+                        }
+                    }
+                }
+            }
+            .navigationTitle(suggestion == nil ? "Edit with Gemma" : "Review changes")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(suggestion == nil ? "Cancel" : "Discard") { request?.cancel(); dismiss() }
+                }
+                if let suggestion {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Apply changes") { apply(suggestion); dismiss() }
+                            .disabled(!available)
+                            .accessibilityIdentifier("composer.gemma.apply")
+                    }
+                }
+            }
+        }
+        .onDisappear { request?.cancel() }
+        .onChange(of: store.syncKey) { request?.cancel(); dismiss() }
+        .onChange(of: ObjectIdentifier(store.api)) { request?.cancel(); dismiss() }
+    }
+
+    private func send() {
+        guard available, request == nil, let account = store.syncKey,
+              let payload = text.gemmaPayload(format: format, consent: true) else { return }
+        failure = nil
+        let client = store.api
+        request = Task { @MainActor in
+            defer { request = nil }
+            do {
+                try Task.checkCancellation()
+                let response: Manuscript = try await client.call("editor/gemma", "POST", payload)
+                try Task.checkCancellation()
+                guard available, account == store.syncKey, client === store.api else { return }
+                let result = response.trimmed
+                guard result.validForGemma(format) else {
+                    failure = "The suggestion didn’t meet the template requirements. Your draft is unchanged."
+                    return
+                }
+                if result == text { failure = "No changes suggested." }
+                else { suggestion = result }
+            } catch NewsAPI.APIError.editorLimit {
+                failure = NewsAPI.APIError.editorLimit.localizedDescription
+            } catch {
+                if !Task.isCancelled { failure = "Gemma couldn’t edit this draft. Your text is unchanged." }
+            }
+        }
+    }
+}
+
 struct ProofreadSheet: View {
     let text: Manuscript
     let apply: (Manuscript) -> Void

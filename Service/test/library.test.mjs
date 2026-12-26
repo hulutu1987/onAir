@@ -27,7 +27,7 @@ const key=hash(jpg)
 test('new, paired and unrelated readers have independent library state and revisions',t=>{
   const {user,other,store,lib,apply}=fixture(t)
   const first=lib.snapshot(user)
-  assert.deepEqual(first,{supportsPersonalizedNews:true,revision:0,topics:null,bookmarks:[],settings:{},draft:null,draftVersion:0,history:[]})
+  assert.deepEqual(first,{supportsPersonalizedNews:true,supportsDismissals:true,dismissedIDs:[],gemmaEditorEnabled:false,revision:0,topics:null,bookmarks:[],settings:{},draft:null,draftVersion:0,history:[]})
   const global=store.revision
   apply({settings:{preferEnglish:false},topics:[],draft:draft(),baseDraftVersion:0})
   const second=store.redeem(other,store.issue(user).code,'test')

@@ -17,7 +17,7 @@ internal fun JSONObject.accountPersonalization(): Boolean? =
 // Compare acknowledged snapshots, not optimistic UI values. A library edit can
 // change the account order without advancing the public news revision.
 internal class LibraryRanking {
-    private data class Inputs(val enabled: Boolean, val topics: Set<String>, val bookmarks: List<String>)
+    private data class Inputs(val enabled: Boolean, val topics: Set<String>, val bookmarks: List<String>, val dismissed: Set<String> = emptySet())
     private var previous: Inputs? = null
     var feedRevision = -1L
 
@@ -26,7 +26,7 @@ internal class LibraryRanking {
         val selected = snapshot.optJSONArray("topics")
         val current = if (enabled) Inputs(true,
             selected?.let { ids -> (0 until ids.length()).map { ids.getString(it) }.toSet() } ?: topics.keys,
-            snapshot.getJSONArray("bookmarks").objects().map { it.str("id") })
+            snapshot.getJSONArray("bookmarks").objects().map { it.str("id") }, snapshot.dismissedSet().orEmpty())
         else Inputs(false, emptySet(), emptyList())
         val changed = previous != current
         previous = current
@@ -87,7 +87,8 @@ internal class LibraryJournal(private val state: JSONObject = JSONObject()) {
     private val flight get() = state.optJSONObject("flight")
     private fun JSONObject.objectFor(name: String) = optJSONObject(name) ?: JSONObject().also { put(name, it) }
     private val migration get() = state.optJSONObject("migration")
-    val dirty get() = flight != null || migration != null || pending.length() > 0
+    val dismissals = Dismissals(state.objectFor("dismissals"))
+    val dirty get() = flight != null || migration != null || pending.length() > 0 || dismissals.dirty
     val initialized get() = state.optBoolean("ready")
     val waitingForVideo get() = state.optBoolean("waitingForVideo")
     val draftTooLong get() = state.optBoolean("tooLong")
@@ -162,7 +163,7 @@ internal class LibraryJournal(private val state: JSONObject = JSONObject()) {
 
     fun freeze(deviceID: String): JSONObject? {
         flight?.let { return it }
-        if (!dirty) return null
+        if (migration == null && pending.length() == 0) return dismissals.freeze(deviceID)
         val changes = migration ?: pending
         val patch = JSONObject().put("operationID", UUID.randomUUID().toString()).put("deviceID", deviceID)
         if (migration != null) patch.put("migrate", true)
@@ -193,7 +194,7 @@ internal class LibraryJournal(private val state: JSONObject = JSONObject()) {
     }
 
     fun acknowledge(snapshot: JSONObject) {
-        val sent = requireNotNull(flight)
+        val sent = flight ?: return dismissals.acknowledge()
         if (sent.has("draft") && sent.optJSONObject("draft").sameDraft(snapshot.optJSONObject("draft"))) {
             installed(snapshot.getLong("draftVersion"))
             if (pending.has("draft")) pending.put("baseDraftVersion", draftVersion)

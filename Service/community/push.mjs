@@ -1,6 +1,6 @@
 import {createHash, randomUUID} from 'node:crypto'
 import {check, topics} from '../fields.mjs'
-import {preferences,importantAlerts,alertWindow} from './recommendations.mjs'
+import {dismissedIDs,preferences,importantAlerts,alertWindow} from './recommendations.mjs'
 import {publicationTime} from '../feeds/publication.mjs'
 
 const minute = 60_000
@@ -194,8 +194,13 @@ export class PushQueue {
             // per-device deadline above always takes precedence.
             if (!choices.has(device.owner)) {
               const profile = preferences(db, device.owner, now)
-              choices.set(device.owner, profile && importantAlerts(wire, profile, now,
-                this.store.hiddenWireIDs(device.owner)))
+              const hidden = new Set(dismissedIDs(db, device.owner))
+              if (profile) {
+                for (const id of this.store.hiddenWireIDs(device.owner)) hidden.add(id)
+                choices.set(device.owner, importantAlerts(wire, profile, now, hidden))
+              } else {
+                choices.set(device.owner, hidden.size ? new Set(wire.map(x=>x.id).filter(id=>!hidden.has(id))) : null)
+              }
             }
             const selected = choices.get(device.owner)
             if (selected && !selected.has(id)) continue
@@ -229,8 +234,9 @@ export class PushQueue {
         LEFT JOIN nm_adjustments a ON a.storyID=s.id
         WHERE s.id=? AND (s.kind<>'media' OR s.removed=1 OR a.verdict='no'
           OR json_extract(s.payload,'$.review.safety') IS NOT 'passed'
+          OR (?=1 AND EXISTS(SELECT 1 FROM library_dismissed WHERE storyID=s.id AND owner=?))
           OR EXISTS(SELECT 1 FROM reports WHERE storyID=s.id AND userID=?)
-          OR EXISTS(SELECT 1 FROM blocks WHERE blocked=s.owner AND userID=?))`).get(row.story, row.owner, row.owner)
+          OR EXISTS(SELECT 1 FROM blocks WHERE blocked=s.owner AND userID=?))`).get(row.story, row.level, row.owner, row.owner, row.owner)
       if (hidden || expiry <= now || row.attempts > backoff.length) {
         db.prepare('UPDATE push_jobs SET due=NULL, lease=NULL WHERE device=? AND story=?').run(row.id, row.story)
         return {skip:true}

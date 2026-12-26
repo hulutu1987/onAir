@@ -76,6 +76,15 @@ A health response alone does not establish a successful collection. Check the ti
 
 The API serves the moderation page at `https://onair-api.YOUR-TENANT.workers.dev/manage`. Use the `OWNER` value from the private API secrets file. Review support, rights requests, deletion requests, reported posts, identity applications and videos regularly. A web form creates an inbox request. Account removal requires additional ownership verification. Users can also delete their own accounts in the app.
 
+## Editor and private feedback
+
+The API uses its existing Workers AI binding to run [Google Gemma 4](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/) for opt-in copyediting. No Google API key is needed. Check [Workers AI pricing and quotas](https://developers.cloudflare.com/workers-ai/platform/pricing/) for your account. Moderation and editing share the account allowance. To disable editing while keeping moderation, set the API Worker secret `DISABLE_GEMMA_EDITOR` to `1`. Recheck `gemmaEditorEnabled` with an authenticated `GET /library` after deployment.
+
+- Each `POST /editor/gemma` requires a session, explicit `consent: true`, a `title` of up to 120 characters, a `body` and a `format` of `short`, `medium` or `long`. Limits are 300, 1,000 and 2,000 graphemes respectively, with a combined title and body limit of 9,600 UTF-8 bytes. The response contains a suggested title and body. The endpoint neither saves nor publishes them.
+- By default, the public API permits two requests per minute per reader, five per reader per 24 hours, eight per network address per 24 hours and twelve per deployment per 24 hours. The private deployment caps usage at four per 24 hours. These limits count attempts, including failed requests. They do not guarantee a particular cost. Local paragraph tools remain available without AI.
+- The API creates the private dismissal table at startup. Older clients ignore the extra fields. New clients check `supportsDismissals` and send `dismiss` or `restore` with a story ID, device ID and unique operation ID in a library patch. See [how ranking handles feedback](../docs/recommendations.md).
+- Run `node --test Service/test/{gemma-editor,recommendations,coverage,front,global-trends}.test.mjs` in Bash or Zsh. After deployment verify that a fresh authenticated account can read its feed with personalization on and off, undo a hide on a linked session and receive a preview for a non-sensitive sample. Never use a real reader’s manuscript to check the provider.
+
 ## Optional services and updates
 
 - **Recommendations.** The account API runs [personalized ranking](../docs/recommendations.md) on its local SQLite data. Existing accounts receive an additive index migration. The API exposes `recommendations` in `GET /health` and `supportsPersonalizedNews` in the authenticated library. The standard store build binds the collector to this API. Check two consecutive automatic edition updates before testing phone delivery. An X account, X API token and external inference service are unnecessary for ranking.

@@ -4,6 +4,7 @@ import {articleID} from '../feeds/parse.mjs'
 import {picturedLeads,replaceLeads} from '../feeds/rank.mjs'
 import {deniesImages} from '../feeds/publisher-images.mjs'
 import {sample,screenPublisherText} from '../safety/portable.mjs'
+import {trendCandidates} from './coverage.mjs'
 import {sameEventReports} from './event-match.mjs'
 
 export const holdMs=2*3600_000
@@ -37,7 +38,7 @@ function usable(previous,photos,raw,now) {
 function reusable(previous,photos,raw,now) {
   const rows=previous.rows
   if(!(Date.parse(previous.since)<=now) ||
-     !rows.every(row=>photos.approved(row) && Date.parse(row.publishedAt)<=Date.parse(previous.since) &&
+     !rows.every(row=>photos.approved(row) && Date.parse(row.publishedAt)<=now &&
        now-Date.parse(row.publishedAt)<day) ||
      screenPublisherText(rows).length!==rows.length)return false
   const used=new Set(rows.map(row=>row.imageSourceURL))
@@ -151,17 +152,26 @@ async function illustrate(stories,candidates,photos,env,now,ready) {
 export async function prepareHome({stories,candidates,photos,env,previous,now=Date.now(),reading}) {
   const ready=reading?.ready??(()=>true)
   const available=usable(previous,photos,candidates,now)
-  const due=!available || now-Date.parse(previous.since)>=holdMs
-  if(!due) {
+  const elapsed=now-Date.parse(previous?.since)
+  // A replacement can be newer than the original board. Keep the original
+  // clock and repair revoked slots individually without rotating the rest.
+  if(elapsed>=0 && elapsed<holdMs && completeFront(previous?.rows)) {
     const conflicts=photos.conflicts(previous.rows)
-    for(const row of previous.rows)if(!ready(row))conflicts.add(row.id)
+    for(const row of previous.rows)if(!ready(row) ||
+      (!available && !reusable({since:previous.since,rows:[row]},photos,candidates,now)))conflicts.add(row.id)
     photos.pin(previous.rows.filter(row=>!conflicts.has(row.id)))
     const merged=combine(previous.rows,stories)
     // Keep candidate covers warm at a bounded rate before the next rotation.
     const other=merged.slice(previous.rows.length)
     const warm=new Set()
     if(conflicts.size || Date.parse(previous.since)+holdMs-now<=20*60_000){
-      for(const row of other.filter(r=>r.imageURL && !r.imageRestricted).slice(0,3))warm.add(row.id)
+      // A trend may have a readable article but no RSS image. Try its
+      // publisher metadata within the same three-slot prefetch budget.
+      for(const row of trendCandidates(other.filter(ready),now).slice(0,2))warm.add(row.id)
+      for(const row of other) {
+        if(warm.size===3)break
+        if(row.imageURL && !row.imageRestricted && ready(row))warm.add(row.id)
+      }
     }
     if(reading&&conflicts.size){
       // Keep each unaffected slot and its photo. Use the same reviewed photo
@@ -178,8 +188,7 @@ export async function prepareHome({stories,candidates,photos,env,previous,now=Da
         dropCover(item)
         return item
       })
-      const refresh=repaired.some(r=>r.ranking.home&&now-Date.parse(r.publishedAt)<holdMs)
-      return {items:combine(repaired,[...displaced,...other]),...(!refresh&&{since:previous.since})}
+      return {items:combine(repaired,[...displaced,...other]),since:previous.since}
     }
     return {since:previous.since,items:merged}
   }
