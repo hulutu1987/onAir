@@ -1,5 +1,6 @@
 package com.fieldnews.reader
 
+import android.app.Application
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -19,6 +21,19 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ReadingToolsTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test fun coldStartRestoresLibraryBeforeTheFirstServerResponse() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        ui.runOnIdle {
+            val reader = NewsVM(app)
+            try {
+                assertFalse(reader.supportsPersonalizedNews)
+                assertFalse(reader.gemmaEditorEnabled)
+            } finally {
+                reader.library?.close()
+            }
+        }
+    }
 
     @Test fun swipeDoesNotReadOrBookmarkAndUndoReturnsAtRest() {
         var opens = 0

@@ -193,10 +193,6 @@ class NewsVM(private val app:Application):AndroidViewModel(app) {
     private var refreshingJob:Job?=null
     private var pending=false
 
-    init {
-        flags["cacheNews"]=prefs.getBoolean("cacheNews",true)
-        restore()
-    }
     private fun scoped(key:String) = if(base==service.community) "reader-"+storageKey.keyDigest()+"-"+key else key
     private var libraryRanking = LibraryRanking()
     private val localDismissalsKey get() = "dismissed-" + storageKey.keyDigest()
@@ -218,6 +214,13 @@ class NewsVM(private val app:Application):AndroidViewModel(app) {
     }
     internal var supportsPersonalizedNews by mutableStateOf(false)
         private set
+
+    // restore() writes the library feature flags. Initialize their Compose state first.
+    init {
+        flags["cacheNews"]=prefs.getBoolean("cacheNews",true)
+        restore()
+    }
+
     private fun restoreLibrary() {
         libraryRanking = LibraryRanking()
         supportsPersonalizedNews = false
