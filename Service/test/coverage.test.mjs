@@ -185,3 +185,109 @@ test('early reading checks reserve space for timely cross-market signals under t
   assert.ok(reading.ready(hot))
   assert.equal(reading.stats.examined,4)
 })
+
+function ordinary() {
+  const row=fixture()[0]
+  row.ranking.home=false
+  delete row.englishRank
+  return row
+}
+
+test('an ordinary story can recover an independently verified report after it rotates off RSS',async()=>{
+  const row=ordinary(),wire={...row,...alternate}
+  const previous={since:iso(now-600000),rows:[fixture()[1]]}
+  const result=await read([row],[],{previous,bulletins:[wire]})
+  assert.ok(result.ready(row))
+  assert.deepEqual(row.readingSources,[reference(wire)])
+  assert.equal(row.source,'BBC News')
+  assert.ok(!row.ranking.home&&!row.englishRank)
+  assert.ok(validReadingSources(row,now))
+  for(const patch of [{voice:true},{kind:'original'},{owner:'reader'},{platform:'Bluesky'},
+    {publishedAt:iso(now-25*3600000)},{publishedAt:iso(now+1000)},
+    {title:'Fed cuts interest rates by 50 basis points'},{review:{safety:'failed',sourceStatus:'matched'}}]){
+    const copy={...row}
+    await read([copy],[],{previous,bulletins:[{...wire,...patch}]})
+    assert.equal(copy.readingSources,undefined)
+  }
+  for(const patch of [{title:'Fed raises interest rates by 25 basis points'},{imageRestricted:true}]){
+    const copy={...row}
+    await read([copy],[{...wire,...patch}],{previous,bulletins:[wire]})
+    assert.equal(copy.readingSources,undefined)
+  }
+  await read([row],[],{previous,bulletins:[wire],check:async pages=>pages.map(()=>null)})
+  assert.equal(row.readingSources,undefined)
+})
+
+test('ordinary article recovery tries additional outlets without shipping more than two credits',async()=>{
+  const outlets=[['The Straits Times','www.straitstimes.com'],['Al Jazeera','www.aljazeera.com'],
+    ['France 24','www.france24.com'],['Euronews','www.euronews.com']]
+  const bulletins=outlets.map(([source,host],i)=>{
+    const url='https://'+host+'/world/markets/fed-news'
+    return {...ordinary(),url,source,id:articleID(url),publishedAt:iso(now-60000+i*1000)}
+  })
+  for(const denied of [0,2,4]){
+    const row=ordinary()
+    const seen=[]
+    await read([row],[],{bulletins,check:async pages=>pages.map(p=>{
+      if(p.source===row.source)return null
+      seen.push(p.source)
+      return seen.length<=denied?null:ok
+    })})
+    assert.deepEqual(seen,outlets.map(o=>o[0]))
+    assert.deepEqual(row.readingSources??[],bulletins.slice(denied,denied+2).map(reference))
+  }
+})
+
+test('known publisher aliases are bounded and never rewrite the published URL or ID',()=>{
+  const canonical=(source,url)=>{
+    const row={...ordinary(),source,url,id:articleID(url)}
+    const main=primaryPage(row)
+    assert.equal(row.url,url)
+    assert.equal(row.id,articleID(url))
+    return main?.url
+  }
+  for(const lang of ['en','zh']){
+    const path=lang+'/story/2026/12/1234567'
+    assert.equal(canonical('UN News','https://news.un.org/feed/view/'+path),'https://news.un.org/'+path)
+  }
+  for(const path of ['en/story/2026/13/1234567','fr/story/2026/12/1234567','en/story/2026/12/1234567?target=abc'])
+    assert.equal(canonical('UN News','https://news.un.org/feed/view/'+path),undefined)
+  const path='news/latest/2026/12/21/anime-report'
+  assert.equal(canonical('Crunchyroll News','https://crunchyroll.com/'+path),'https://www.crunchyroll.com/'+path)
+  const url='https://news.cgtn.com/news/2026-12-21/story/index.html'
+  assert.equal(canonical('CGTN',url),url)
+  assert.equal(canonical('CGTN',url.replace('news.','user.')),undefined)
+  assert.equal(canonical('CGTN',url.replace('.com/','.com.example/')),undefined)
+})
+
+test('simplified feed headings match traditional publisher text while changed figures still fail',async()=>{
+  const page={...primaryPage(ordinary()),title:'台湾铁路运输系统预计增加25辆列车'}
+  const body=[1,2,3,4,5].map(i=>'<p>第'+i+'段，台灣鐵路運輸系統依據旅客需求更新班次，區域列車及車站將於本週完成調整。新的時刻表將於週末公布，方便旅客提前規劃行程。</p>').join('')
+  const response=n=>new Response('<html><body><article><h1>台灣鐵路運輸系統預計增加'+n+'輛列車</h1>'+body+'</article></body></html>',{headers:{'Content-Type':'text/html'}})
+  assert.equal((await probe(page,async()=>response(25)))?.paragraphs,5)
+  assert.equal(await probe(page,async()=>response(50)),null)
+})
+
+test('alternate scans share the rotation limit and add at most twelve checks on a quiet edition',async()=>{
+  const stories=[],bulletins=[]
+  for(let i=100;i<165;i++){
+    const name='Fed cuts interest rates by '+i+' basis points'
+    const url='https://www.bbc.co.uk/news/articles/market'+i
+    const link=address+'-'+i
+    stories.push({...ordinary(),title:name,url,id:articleID(url)})
+    bulletins.push({...ordinary(),...alternate,title:name,url:link,id:articleID(link)})
+  }
+  for(const [age,limit] of [[10,16],[105,21],[125,48]]){
+    const seen=[]
+    const result=await read(stories,[],{previous:{since:iso(now-age*60000),rows:[fixture()[1]]},bulletins,
+      check:async pages=>{
+        seen.push(...pages.map(p=>p.url))
+        return pages.map(()=>ok)
+      }})
+    assert.equal(result.stats.examined,limit)
+    assert.equal(seen.length,limit)
+    assert.equal(new Set(seen).size,limit)
+    assert.ok(stories.some(r=>r.readingSources?.length===1))
+    assert.ok(stories.every(r=>!r.readingSources||r.readingSources[0].title===r.title))
+  }
+})

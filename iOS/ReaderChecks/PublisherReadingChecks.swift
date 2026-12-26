@@ -14,6 +14,19 @@ extension ReaderChecks {
             precondition(PublisherPage.restrictedByPublisher(header))
         }
         print("Passed publisher controls for global, wildcard, onAir, other crawler and parameterized directives.")
+        for (html, encoding) in [
+            ("<META CHARSET='GBK'>", "gb18030"),
+            ("<meta http-equiv=\"Content-Type\" content=\"text/html; charset=gb2312\">", "gb18030"),
+            ("<meta charset=Big5>", "big5"), ("<meta charset=shift_jis>", "shift_jis"),
+            ("<meta charset=windows-1252>", "windows-1252"),
+            ("<script>var charset='gbk'</script>", "utf-8"),
+            ("<meta charset=utf-8><meta charset=gbk>", "utf-8")
+        ] {
+            precondition(PublisherPage.documentEncoding(Data(html.utf8), http: nil) == encoding)
+        }
+        precondition(PublisherPage.documentEncoding(Data("<meta charset=gbk>".utf8), http: "utf-8") == "utf-8")
+        precondition(PublisherPage.documentEncoding(Data([0xef, 0xbb, 0xbf]), http: "gbk") == "utf-8")
+        print("Passed HTML charset, HTTP label and byte order mark precedence.")
         let nasa = "https://science.nasa.gov/missions/reader-test/"
         func media(_ extra: [String: Any] = [:], url: String = "https://science.nasa.gov/missions/reader-test/") throws -> Story {
             let id = "feed-" + LibraryDraft.digest(Data(url.utf8)).prefix(24)
@@ -48,6 +61,86 @@ extension ReaderChecks {
         }
         let sina = try media(["source": "Sina News", "platform": "Sina"], url: "https://news.sina.com.cn/read.html")
         precondition(PublisherPage(sina, sites: sites) != nil)
+        let path = "/sport/football/articles/cmgrrwdljenno"
+        let uk = "https://www.bbc.co.uk" + path, world = "https://www.bbc.com" + path
+        let international = URL(string: world)!
+        let sport = try media(["source": "BBC Sport"], url: uk)
+        let sportPage = PublisherPage(sport, sites: sites)!
+        let report = sportPage.primary
+        precondition(sportPage.id == sport.id && report.url.absoluteString == uk && sport.originalLink == report.url)
+        precondition(!PublisherPage.allows(international, domains: report.domains))
+        precondition(report.allowsDownload(international, redirectedFrom: report.url))
+        precondition(report.allowsDownload(international) && report.allowsDownload(report.url))
+        let ukOther = URL(string: uk + "1")!
+        precondition(report.allowsDownload(ukOther, redirectedFrom: report.url))
+        precondition(!report.allowsDownload(international, redirectedFrom: ukOther))
+        precondition(!reference.primary.allowsDownload(international))
+        let directInternational = try media(["source": "BBC Sport"], url: world)
+        precondition(PublisherPage(directInternational, sites: sites) == nil)
+        for link in [world + "1", world + "/", world + "?", world + "?id=1", world + "#section",
+                     "http://www.bbc.com" + path, "https://bbc.com" + path, "https://evil.www.bbc.com" + path,
+                     "https://www.bbc.com.bad.example" + path, "https://www.bbc.com:443" + path,
+                     "https://name@www.bbc.com" + path, "https://www.bbc.com/sport/../news/other"] {
+            let target = URL(string: link)!
+            precondition(!report.allowsDownload(target, redirectedFrom: report.url) && !report.allowsDownload(target))
+        }
+        let query = "?ref=a%20b&item=3"
+        let queried = try media(["source": "BBC Sport"], url: uk + query)
+        let tagged = PublisherPage(queried, sites: sites)!.primary
+        let matching = URL(string: world + query)!
+        precondition(tagged.allowsDownload(matching, redirectedFrom: tagged.url) && tagged.allowsDownload(matching))
+        for suffix in ["", "?ref=a+b&item=3", "?ref=a%20b&item=4", query + "&new=1", query + "#"] {
+            precondition(!tagged.allowsDownload(URL(string: world + suffix)!))
+        }
+        let handshake = URLError(.secureConnectionFailed)
+        for link in [uk + "#fragment", uk + "?next=foo", uk.replacingOccurrences(of: "www.", with: "other."),
+                     "https://www.bbc.co.uk/news/article", "https://www.bbc.co.uk/sport/"] {
+            let candidate = ReportAddress(source: report.source, title: report.title, publishedAt: report.publishedAt,
+                                          url: URL(string: link)!, domains: report.domains)
+            precondition(!candidate.allowsDownload(URL(string: link.replacingOccurrences(of: ".co.uk", with: ".com"))!))
+            precondition(candidate.connectionFallback(after: handshake, receivedHTTP: false) == nil)
+        }
+        print("Passed BBC Sport regional redirects, exact path and query, original identity and publisher boundaries.")
+        for code: URLError.Code in [.cannotFindHost, .dnsLookupFailed, .cannotConnectToHost,
+                                     .networkConnectionLost, .timedOut, .secureConnectionFailed] {
+            let failure = URLError(code, userInfo: [NSURLErrorFailingURLErrorKey: report.url])
+            precondition(report.connectionFallback(after: failure, receivedHTTP: false) == international)
+            precondition(report.connectionFallback(after: failure, receivedHTTP: true) == nil)
+            precondition(tagged.connectionFallback(after: failure, receivedHTTP: false) == nil)
+            precondition(reference.primary.connectionFallback(after: failure, receivedHTTP: false) == nil)
+        }
+        precondition(tagged.connectionFallback(after: handshake, receivedHTTP: false) == matching)
+        precondition(reference.primary.connectionFallback(after: handshake, receivedHTTP: false) == nil)
+        for code: URLError.Code in [.cancelled, .badURL, .badServerResponse, .httpTooManyRedirects,
+                                     .userAuthenticationRequired, .serverCertificateUntrusted, .cannotDecodeContentData] {
+            precondition(report.connectionFallback(after: URLError(code), receivedHTTP: false) == nil)
+        }
+        print("Passed BBC Sport connection fallback only before HTTP, excluding cancellation and access errors.")
+        let un = "https://news.un.org/feed/view/en/story/2026/12/1169074"
+        let canonicalUN = "https://news.un.org/en/story/2026/12/1169074"
+        let unRow = try media(["source": "UN News"], url: un)
+        let canonicalRow = try media(["source": "UN News"], url: canonicalUN)
+        precondition(PublisherPage(unRow, sites: sites)?.url.absoluteString == canonicalUN)
+        precondition(PublisherPage(canonicalRow, sites: sites, hidden: [unRow.id]) == nil)
+        precondition(PublisherPage(unRow, sites: sites, hidden: [canonicalRow.id]) == nil)
+        let chineseUN = try media(["source":"UN News"], url:un.replacingOccurrences(of:"/en/", with:"/zh/"))
+        precondition(PublisherPage(chineseUN, sites: sites)?.url.path == "/zh/story/2026/12/1169074")
+        for link in [un + "?x=1", un + "#x", un + "/go", un.replacingOccurrences(of: "/12/", with: "/13/"),
+                     un.replacingOccurrences(of: "/en/", with: "/forum/"), "https://news.un.org/feed/latest",
+                     un.replacingOccurrences(of: "1169074", with: "0"), un.replacingOccurrences(of: "news.", with: "evil.")] {
+            let rejected = try media(["source":"UN News"], url:link)
+            precondition(PublisherPage(rejected, sites: sites) == nil)
+        }
+        let anime = "https://crunchyroll.com/news/latest/2026/12/1/example-article"
+        let canonicalAnime = anime.replacingOccurrences(of: "https://", with: "https://www.")
+        let animeRow = try media(["source":"Crunchyroll News"], url:anime)
+        let canonicalAnimeRow = try media(["source":"Crunchyroll News"], url:canonicalAnime)
+        precondition(PublisherPage(animeRow, sites: sites)?.url.absoluteString == canonicalAnime)
+        precondition(PublisherPage(canonicalAnimeRow, sites: sites, hidden:[animeRow.id]) == nil)
+        precondition(PublisherPage(animeRow, sites: sites, hidden:[canonicalAnimeRow.id]) == nil)
+        let animeRedirect = try media(["source":"Crunchyroll News"], url:anime + "?next=example")
+        precondition(PublisherPage(animeRedirect, sites: sites) == nil)
+        print("Passed precise UN News and Crunchyroll article normalization and bidirectional hiding.")
         print("Passed HTTPS publisher allowlist, moderator, canonical ID, creator, repost and contributor boundaries.")
         for (name,host) in [("Reuters","www.reuters.com"),("AP","apnews.com"),("The Guardian","www.theguardian.com")] {
             let address = "https://\(host)/story"
@@ -157,16 +250,29 @@ extension ReaderChecks {
         }
         let duplicate = try media(["readingSources":[bbc, bbc]])
         precondition(PublisherPage(duplicate, sites: sites)!.alternatives.count == 1)
+        let mixed = try media(["readingSources":[["url":42], bbc] as [Any]])
+        precondition(PublisherPage(mixed, sites: sites)!.alternatives.map(\.source) == ["BBC News"])
+        let alternateUN = try media(["readingSources":[["source":"UN News", "title":"United Nations report",
+                                                       "url":canonicalUN, "publishedAt":stamp]]])
+        precondition(PublisherPage(alternateUN, sites: sites)!.alternatives.count == 1)
+        precondition(PublisherPage(alternateUN, sites: sites, hidden:[unRow.id])!.alternatives.isEmpty)
+        let wrappedUN = try media(["readingSources":[["source":"UN News", "title":"United Nations report",
+                                                     "url":un, "publishedAt":stamp]]])
+        precondition(PublisherPage(wrappedUN, sites: sites)!.alternatives.first?.url.absoluteString == canonicalUN)
+        precondition(PublisherPage(wrappedUN, sites: sites, hidden:[canonicalRow.id])!.alternatives.isEmpty)
         let flagged = try media(["readingSources":[bbc], "review":["sourceStatus":"matched","status":"flagged",
                                                                    "safety":"passed","reason":""]])
         precondition(PublisherPage(flagged, sites: sites) == nil)
         print("Passed same-event metadata validation, maximum two sources, publisher boundaries, time and cache checks.")
 
         let short = String(decoding: data, as: UTF8.self)
-        guard case .unavailable = candidates.result(short) else { preconditionFailure() }
+        guard case .ready = candidates.result(short),
+              case .unavailable = candidates.result(short, for: candidates.alternatives[0]) else { preconditionFailure() }
         let front = try media(["ranking":["language":"en","home":true]])
         let global = PublisherPage(front, sites: sites)!
         guard case .unavailable = global.result(short) else { preconditionFailure() }
+        let englishTop = try media(["englishRank":1, "readingSources":[bbc]])
+        guard case .unavailable = PublisherPage(englishTop, sites:sites)!.result(short) else { preconditionFailure() }
         func output(_ paragraphs: [String]) throws -> String {
             let result: [String: Any] = ["status":"ok","byline":"Reporter","paragraphs":paragraphs]
             return String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self)
@@ -183,6 +289,16 @@ extension ReaderChecks {
         }
         print("Passed headline body checks for short pages, repeated paragraphs, Chinese and Latin thresholds.")
         var attempts = [String]()
+        let fallback = await candidates.read { report in
+            attempts.append(report.source)
+            if report == candidates.primary { return candidates.result(short) }
+            if report.source == "BBC News" { return .restricted }
+            return candidates.result(short, for: report)
+        }
+        guard case .ready(let retained) = fallback else { preconditionFailure() }
+        precondition(attempts == ["NASA","BBC News","Sina News"] && retained == detail && retained.alternate == nil)
+        print("Passed ordinary story short primary restoration after restricted and incomplete alternatives.")
+        attempts = []
         let outcome = await candidates.read { report in
             attempts.append(report.source)
             if report == candidates.primary { return .restricted }

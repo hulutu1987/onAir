@@ -61,7 +61,7 @@ const publicAccounts={ 'reuters.com':'Reuters','apnews.com':'AP','theguardian.co
     const avoid=/(?:^|[^a-z])(?:ad|ads|adv|advert|advertising|adverts?|advertisement|adslot|adserver|adunit|share|sharing|related|recommended|recommendation|recirc|newsletter|sign[-_]?up|breadcrumb|byline|author|disclaimer|comments?|reaction|caption|credit|sponsor|sponsored|social|promo|copyright|teaser|toolbar|outbrain|widget|sidebar|subscribe|taboola|pagination|more[-_]stories|story[-_]meta|tags|footer|read[-_]more)(?![a-z])/i
     const containers=[
       '#maincontent.news .KonaBody > .meat,article.new-body > #news-body,.whitecon.article .article_wrap > .text.boxText',
-      '#article.article,.left_zw,#paragraph.post_content,#storytext,.article-body-commercial-selector,.c-article-content,.conteudo-noticia,.storyline-wrapper,.tdb_single_content .tdb-block-inner,.wysiwyg--all-content,#cmsMainContent > .text,.t-content__article-wrapper .t-content__body',
+      '#article.article,.left_zw,#paragraph.post_content,#storytext,.article-body-commercial-selector,.c-article-content,.conteudo-noticia,.storyline-wrapper,.tdb_single_content .tdb-block-inner,.wysiwyg--all-content,#cmsMainContent.m-content,#cmsMainContent > .text,.t-content__article-wrapper .t-content__body,#main-content.t-content--article .t-content__beside-sidebar > .t-content__body',
       '[itemprop="articleBody"],[data-testid="article-body"],[data-component="article-body"],[data-article-body]',
       '#articleBody,#article-body,.p_mainnew,.artText,.Normal,.article-body-commercial-selector,.storyline-wrapper,.wysiwyg-content,.c-article-content,.conteudo-noticia,.tdb_single_content,.entry-content,.article__content,.article__body,.story__body,.story-body,.article-body,.article-content,.article-body__content,.story-body__inner,.articleBody,[class*="ArticleRender_article__"],.ArticleBody-articleBody,.caas-body,.field--name-body,.post-content,.article-text,.article-page__content,.m-article-body,.article-body-text,.article_body,.m-detail-body,.article-content-container,#article-content,.content-item-body,[data-article-content]',
       'article,[role="article"]','main,[role="main"],#main-content'
@@ -135,13 +135,33 @@ const publicAccounts={ 'reuters.com':'Reuters','apnews.com':'AP','theguardian.co
       paragraphs.push(s)
     }
     const simple=root.matches('main,[role="main"],#main-content,article,[role="article"]')
+    const liberty=root.matches('.text.boxText')
+    const straits=root.matches('.storyline-wrapper')
+    const itHome=root.matches('#paragraph.post_content')
+    const chinaNews=root.matches('.left_zw')
+    const abc=root.matches('[class*="ArticleRender_article__"]')
+    const france=root.matches('.t-content__body')
+    const cgtn=root.matches('#cmsMainContent.m-content')
+    const guardian=root.matches('.article-body-commercial-selector')
+    const bbc=root.matches('article[class*="-ArticleWrapper"]')
+    const citations=new Set()
+    if(cgtn&&(!root.querySelector(':scope > .text')||root.querySelector('article,h1')))return fail()
     function visit(e,inside,depth){
       if(++n>15000||depth>75)throw Error()
       if(e.nodeType===3){if(inside)partial+=e.nodeValue;return}
       if(e.nodeType!==1||e.matches(controls+',h1')||!visible(e))return
       const ident=[e.id,e.className,e.getAttribute('data-component'),e.getAttribute('data-testid')].join(' ')
       if(e.matches('.pictext,.adEditor,.noticias-relacionadas,.post-content-w-full,.advertisement,.photocaption,.artificial-insert,.img_descr,.related-news,.article-footer,.article-end,.img_wrapper,.article-caption,.image-caption,.tag-list,.person-wrapper,.more-on,[class*="-MetadataStripContainer"],[class*="-StyledTagContainer"]')||avoid.test(ident)||e!==root&&e.matches('article,[role="article"]'))return
-      if(root.matches('.text.boxText')&&(e.matches('p.appE1121,.suggest,.suggestBottom')||
+      // Ignore known side modules, not arbitrary incomplete final paragraphs.
+      if(straits&&e.matches('.more-on-this-topic-wrapper'))return
+      if(root.id==='news-body'&&e.parentElement===root&&e.querySelector(':scope > #gallery-thumbnails.bottom-gallery')&&!e.querySelector('p'))return
+      if(cgtn&&e.parentElement===root&&e.matches('.cmsVideo,.cmsImage'))return
+      if(guardian&&e.matches('p')&&e.querySelector('a[href^="mailto:"]')&&
+        /^[^?]{1,80}\?\s*Email [\w.+-]+@theguardian\.com$/i.test(text(e)))return
+      if(bbc&&e.matches('a > span.visually-hidden')&&/^,\s*external$/i.test(text(e)))return
+      if(liberty&&(e.matches('p.appE1121,.suggest,.suggestBottom')||
+        e.matches('.photo.boxTitle')&&e.querySelector('img')||
+        e.matches('p.before_ir')&&/^請繼續往下閱讀[.…]+$/.test(text(e))||
         e.matches('h4')&&/^相關新聞請見[︰：:]?$/.test(text(e))))return
       if(e.matches('blockquote.twitter-tweet,blockquote.instagram-media,blockquote.text-post-media,.threads-embed'))return
       const block=e.matches(boundary)
@@ -155,6 +175,16 @@ const publicAccounts={ 'reuters.com':'Reuters','apnews.com':'AP','theguardian.co
       const start=partial.length
       for(let c=e.firstChild;c;c=c.nextSibling)visit(c,prose,depth+1)
       if(e.localName==='a')anchors+=Math.max(0,partial.length-start)
+      if(bbc&&e.matches('p')&&e.querySelector('a[href] > span.visually-hidden'))
+        citations.add(clean(partial))
+      // IT Home places a caption directly after a sentence or in its own
+      // paragraph. Strip only that label when a visible spec image follows.
+      if(itHome&&e.matches('p')&&/参数(?:如下)?[：:]\s*$/.test(partial)){
+        const next=e.nextElementSibling
+        const image=next?.matches('p')&&next.querySelector('img')
+        if(image&&!text(next)&&visible(next)&&visible(image))
+          partial=partial.replace(/(^|[。！？])\s*IT之家附(?:详细|产品)参数(?:如下)?[：:]\s*$/,'$1')
+      }
       if(block)split()
       if(startCell){row.push(cell.join(' '));cell=null}
       if(startRow){
@@ -172,7 +202,7 @@ const publicAccounts={ 'reuters.com':'Reuters','apnews.com':'AP','theguardian.co
     if(!paragraphs.length||paragraphs.length>360||combined.length>90000||
        paragraphs.some(p=>p.length>8192)||combined.includes('\ufffd'))return fail()
     const tail=paragraphs.at(-1)
-    if(!byline&&root.matches('.storyline-wrapper'))byline=tail.match(/[.!?]\s+(REUTERS|AFP|AP|BLOOMBERG)$/)?.[1]||''
+    if(!byline&&straits)byline=tail.match(/[.!?]\s+(REUTERS|AFP|AP|BLOOMBERG)$/)?.[1]||''
     // Some English anime reports include a short katakana title in brackets.
     // Retain it for display. Keep the language filter on substantial passages.
     const words=combined+' '+byline
@@ -181,14 +211,24 @@ const publicAccounts={ 'reuters.com':'Reuters','apnews.com':'AP','theguardian.co
       words.replace(/[\u30a0-\u30ff]/g,' '):words
     if(unsafeText(words)||portableRisk([checked]))return denied()
     const cjk=(combined.match(/[\u3400-\u9fff]/g)||[]).length>=20
-    const cut=/(?:…|\.{3}|\[(?:…|\.{3}|more)\]|read more|continue reading|继续阅读|展开全文|阅读全文|未完待续|未完待續)[\s”"'’»）)\]。.!?！：:]*$/i
-    const complete=s=>/[。.!?！？]\s?[”"'’»）)\]]*(?:\s+(?:REUTERS|AFP|AP|BLOOMBERG|新华社)|\s*[(（]完[)）])?$/.test(s)&&!cut.test(s.slice(-100))
+    const cut=/(?:…|\.{3}|\[(?:…|\.{3}|more)\]|read more|continue reading|继续阅读|展开全文|阅读全文|未完待续|未完待續)[\s”"'’»」』）)\]。.!?！：:]*$/i
+    const reporter=/[(（](?:总台)?记者[\p{Script=Han}·、 ]{2,48}[)）]$/u
+    const complete=s=>{
+      const prose=chinaNews?s.replace(reporter,'').trimEnd():
+        citations.has(s)?s.replace(/\s+\([\p{L}\p{N} &,'’-]{2,75}\)$/u,''):s
+      return /[。.!?！？]\s?[”"'’»」』）)\]]*(?:\s+(?:REUTERS|AFP|AP|BLOOMBERG|新华社)|\s*[(（]完[)）])?$/.test(prose)&&!cut.test(prose.slice(-100))
+    }
     // Attribution often ends in a name, not a period. Keep it in the
     // rendered body, but check the last prose sentence *before* it.
     const creditLine=s=>s.length<=200&&(/^(?:sources?\s*[:：]|reporting by\s|additional reporting by\s|edited by\s|來源[：:]|来源[：:])/i.test(s)||
       !complete(s)&&s.length<100&&/\b(?:guardian|contributed to this report|correspondent|reporter)\b/i.test(s)||
       root.id==='news-body'&&/^[-–—]\s*TIMES(?:\/[A-Z]{2,12})*$/.test(s)||
-      root.matches('.text.boxText')&&/^☆[^☆]+☆$/.test(s))
+      chinaNews&&(s.replace(reporter,'')===''||/^(?:监制|审稿|记者)[丨|][\p{Script=Han}·、 ]{2,48}$/u.test(s))||
+      root.matches('#article.article')&&/^记者[：:] *[\p{Script=Han}·、 ]{2,24}$/u.test(s)||
+      abc&&/^(?:AP|Reuters|AFP)(?:\/(?:AP|Reuters|AFP)){0,2}$/i.test(s)||
+      france&&/^\(FRANCE 24(?: with (?:AFP|Reuters|AP))?\)$/i.test(s)||
+      cgtn&&/^(?:Executive producer|Producer|Director|Videographer|Graphic designer): [\p{L} .,·'’-]{2,80}$/iu.test(s)||
+      liberty&&/^☆[^☆]+☆$/.test(s))
     let end=paragraphs.length-1
     while(end>0&&(tableRows.has(end)||creditLine(paragraphs[end]))){
       if(cut.test(paragraphs[end].slice(-100))||more.test(paragraphs[end]))return fail()

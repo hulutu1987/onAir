@@ -356,6 +356,31 @@ struct ArticlePage: View {
         }
     }
 
+    @ViewBuilder private func alternativeLinks(_ page: PublisherPage, result: ArticleRead?) -> some View {
+        switch result {
+        case .restricted, .unavailable:
+            if !page.alternatives.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Same event · Other publishers").font(.subheadline.bold())
+                    ForEach(page.alternatives, id: \.url) { report in
+                        Button { webpage = WebPage(id: report.url) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(report.source).font(.caption.bold()).foregroundStyle(Color.signal)
+                                    Text(verbatim: report.title).font(.subheadline).foregroundStyle(Color.ink)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Spacer()
+                                Image(systemName: "arrow.up.right")
+                            }
+                        }.accessibilityIdentifier("article.alternateLink." + report.source)
+                    }
+                }
+            }
+        case .ready, nil: EmptyView()
+        }
+    }
+
     @ViewBuilder private func article(_ item: Story, words: ReadingText, translation: [String: String],
                                       page: PublisherPage?, result: ArticleRead?) -> some View {
         let headline = translation[words.headline] ?? words.headline
@@ -436,6 +461,7 @@ struct ArticlePage: View {
                         .background(Color.ink, in: RoundedRectangle(cornerRadius: 12))
                 }.accessibilityIdentifier("article.original")
             }
+            if let page { alternativeLinks(page, result: result) }
             if words.alternate != nil, let page {
                 Button { webpage = WebPage(id: page.url) } label: {
                     Label("Headline source · " + page.source, systemImage: "link")

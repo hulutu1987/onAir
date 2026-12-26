@@ -13,6 +13,7 @@ const xml = new XMLParser({
   htmlEntities: false, maxNestedTags: 64
 })
 const simplified = Converter({ from: 't', to: 'cn' })
+export const comparableHeadline = value => /\p{Script=Han}/u.test(value) ? simplified(value) : value
 const regionHints = [
   ['中东', /黎巴嫩|贝鲁特|伊朗|伊拉克|德黑兰|以色列|巴勒斯坦|加沙|沙特|也门|叙利亚|约旦|中东(?!呼吸)|海湾|土耳其|卡塔尔|lebanon|beirut|iran|iraq|syria|israel|gaza|saudi|yemen|palestin|middle east|turkey|qatar/i],
   ['非洲', /非洲|刚果|尼日利亚|埃及|肯尼亚|苏丹|埃塞俄比亚|摩洛哥|乌干达|africa|congo|malawi|rwanda|senegal|somalia|nigeria|egypt|kenya|sudan|ethiopia|morocco|uganda/i],

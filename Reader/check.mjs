@@ -41,7 +41,37 @@ try {
     '<tr><td><p>A</p></td><td>+1.2%</td><td>0</td></tr>'+
     '<tr><td>B</td><td>-1.2%</td><td>0</td></tr>'+
     '<tr hidden><td>Hidden</td><td>4</td></tr></table>'
+  const quote='「'+cjk+'」'
+  const zh='<p>'+quote+'</p><p>'+cn2+'</p>'
+  const contact='<p>Have a question? Email <a href="mailto:desk@theguardian.com">desk@theguardian.com</a></p>'
+  const newsBody=s=>'<div class="left_zw">'+s+'</div>'
+  const abc=s=>'<div class="ArticleRender_article__local">'+s+'</div>'
+  const it=s=>'<div id="paragraph" class="post_content">'+s+'</div>'
+  const france=s=>'<div id="main-content" class="t-content--article"><div class="t-content__beside-sidebar">'+
+    '<div class="t-content__body">'+s+'</div></div></div>'
+  const splitNews=s=>'<div id="cmsMainContent" class="m-content"><div class="text en"><p>'+one+'</p><p>'+two+'</p></div>'+
+    '<div class="cmsImage"><p>Photo caption</p></div><div class="text en">'+s+'</div></div>'
+  const bbc=s=>'<article class="s-ArticleWrapper"><p>'+one+'</p><p>'+two+'</p><p>'+s+
+    ' (<a href="/source">Local News<span class="visually-hidden">, external</span></a>)</p></article>'
   const stories=[
+    [abc(main+'<p>AP/Reuters</p>'),[one,two,three,'AP/Reuters'],''],
+    [newsBody(zh+'<p>监制丨张三</p><p>审稿丨白明</p><p>记者丨李四</p>'),[quote,cn2,'监制丨张三','审稿丨白明','记者丨李四'],''],
+    ['<div id="article" class="article">'+zh+'<p>记者：李四</p></div>',[quote,cn2,'记者：李四'],''],
+    [newsBody(zh+'<p>监制丨张三</p><p>记者丨李四</p>'),[quote,cn2,'监制丨张三','记者丨李四'],''],
+    [newsBody(zh+'<p>(总台记者 李四)</p>'),[quote,cn2,'(总台记者 李四)'],''],
+    [newsBody('<p>'+quote+'</p><p>'+cjk+'(记者张三、李四)</p>'),[quote,cjk+'(记者张三、李四)'],''],
+    [it(zh+'<p>IT之家附产品参数：</p><p><img></p>'),[quote,cn2],''],
+    [it('<p>'+quote+'</p><p>'+cjk+'IT之家附详细参数如下：</p><p><img></p>'),[quote,cjk],''],
+    ['<div class="whitecon article"><div class="article_wrap"><div class="text boxText"><p>'+cn2+'</p>'+
+      '<p class="before_ir">請繼續往下閱讀...</p><p>'+quote+'</p><div class="photo boxTitle"><img><p>Caption</p></div></div></div></div>',[cn2,quote],''],
+    ['<div class="storyline-wrapper">'+main.replace(three,three+' AFP')+
+      '<div class="more-on-this-topic-wrapper"><h2>More on this topic</h2></div></div>',[one,two,three+' AFP'],'AFP'],
+    ['<article class="new-body"><div id="news-body">'+main+'<div><h3>Image Gallery</h3>'+
+      '<div id="gallery-thumbnails" class="bottom-gallery"><img></div></div></div></article>',[one,two,three],''],
+    [france(main+'<p>(FRANCE 24 with Reuters)</p>'),[one,two,three,'(FRANCE 24 with Reuters)'],''],
+    [splitNews('<p>'+three+'</p><p>Executive producer: Alex Doe</p>'),[one,two,three,'Executive producer: Alex Doe'],''],
+    [bbc(three),[one,two,three+' (Local News)'],''],
+    ['<div class="article-body-commercial-selector">'+main+contact+'</div>',[one,two,three],''],
     [wrap(main+table),[one,two,three,'Index | Change | Price','A | +1.2% | 0','B | -1.2% | 0'],''],
     [splitBody,[one,two,three,'The exhibit closes in May.'],''],
     [wrap(main+'<p>'+signed+'</p>'),[one,two,three,signed],''],
@@ -64,6 +94,22 @@ try {
   ]
   for(const [html,paragraphs,byline] of stories)assert.deepEqual(await read(html),{status:'ok',paragraphs,byline})
   const checks=[
+    [abc(main+'<p>This story is incomplete</p><p>Reuters</p>'),'unavailable'],
+    [newsBody(zh+'<p>报道未完</p><p>审稿丨白明</p>'),'unavailable'],
+    ['<div id="article" class="article">'+zh+'<p>未完待续。</p><p>记者：李四</p></div>','unavailable'],
+    [newsBody(zh+'<p>「报道未完……」</p><p>记者丨李四</p>'),'unavailable'],
+    [newsBody(zh+'<p>报道未完(记者张三)</p>'),'unavailable'],
+    [newsBody(zh+'<p>后续内容未完待续。」(记者张三)</p>'),'unavailable'],
+    [it(zh+'<p>IT之家附产品参数：</p>'),'unavailable'],
+    [it(zh+'<p>IT之家附产品参数：</p><p hidden><img></p>'),'unavailable'],
+    [it(zh+'<p>下文如下：</p><p><img></p>'),'unavailable'],
+    [france(main+'<p>Subscribe to continue reading</p>'),'restricted'],
+    [france(main+'<p>Incomplete</p><p>(FRANCE 24 with Reuters)</p>'),'unavailable'],
+    [splitNews('<p>Incomplete</p><p>Director: Alex Doe</p>'),'unavailable'],
+    [splitNews('<p>Log in to continue reading</p>'),'restricted'],
+    [splitNews('<article>'+main+'</article>'),'unavailable'],
+    [bbc('Incomplete'),'unavailable'],
+    ['<div class="article-body-commercial-selector">'+main+'<p>Continued…</p>'+contact+'</div>','unavailable'],
     [wrap(main+'<p>Final sentence unfinished</p>'+table),'unavailable'],
     [wrap(main+table.replace('Price','Subscribe to continue reading')),'restricted'],
     [wrap(main+'<p>To be continued…</p><p>'+signed+'</p>'),'unavailable'],

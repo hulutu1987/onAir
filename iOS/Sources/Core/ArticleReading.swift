@@ -9,8 +9,14 @@ struct ReadingSources: Codable {
     let reports: [Report]
 
     init(from decoder: Decoder) {
-        guard let rows = try? [[String: String]](from: decoder), rows.count <= 2 else { reports = []; return }
-        reports = rows.compactMap { row in
+        // Advance one row at a time. A malformed first candidate must not hide
+        // an independent valid second report. Never expand the two-link limit.
+        guard var rows = try? decoder.unkeyedContainer(), let count = rows.count, count <= 2 else {
+            reports = []
+            return
+        }
+        reports = (0..<count).compactMap { _ in
+            guard let entry = try? rows.superDecoder(), let row = try? [String: String](from: entry) else { return nil }
             guard row.count == 4, let source = row["source"], let title = row["title"],
                   let url = row["url"], let publishedAt = row["publishedAt"] else { return nil }
             return Report(source: source, title: title, url: url, publishedAt: publishedAt)
@@ -24,6 +30,34 @@ struct ReportAddress: Hashable, Sendable {
     let source, title, publishedAt: String
     let url: URL
     let domains: [String]
+
+    /// BBC Sport sometimes serves the same report on its international site.
+    /// Build a single, exact counterpart without changing the displayed link.
+    private var internationalSportURL: URL? {
+        let uk = "https://www.bbc.co.uk"
+        guard source == "BBC Sport", PublisherPage.allows(url, domains: domains),
+              url.absoluteString.hasPrefix(uk + "/sport/"), url.path(percentEncoded: true).count > "/sport/".count,
+              url.fragment == nil,
+              let target = URL(string: "https://www.bbc.com" + url.absoluteString.dropFirst(uk.count),
+                               encodingInvalidCharacters: false),
+              PublisherPage.allows(target, domains: ["www.bbc.com"])
+        else { return nil }
+        return target
+    }
+
+    func allowsDownload(_ destination: URL, redirectedFrom previous: URL? = nil) -> Bool {
+        if PublisherPage.allows(destination, domains: domains) { return true }
+        return (previous == nil || previous?.absoluteString == url.absoluteString)
+            && destination.absoluteString == internationalSportURL?.absoluteString
+    }
+
+    func connectionFallback(after error: Error, receivedHTTP: Bool) -> URL? {
+        guard !receivedHTTP, let failure = error as? URLError,
+              failure.failingURL == nil || failure.failingURL?.absoluteString == url.absoluteString,
+              [.cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .networkConnectionLost,
+               .timedOut, .secureConnectionFailed].contains(failure.code) else { return nil }
+        return internationalSportURL
+    }
 }
 
 /// Licensed text may accompany a public feed. A malformed optional attachment
@@ -162,6 +196,28 @@ struct PublisherPage: Hashable, Sendable {
         "url", "next", "redirect", "dest", "target", "callback", "return", "token", "key",
     ]
 
+    // Resolve only known publisher article wrappers. A canonical alternative
+    // can be the same report hidden by its original RSS ID, so check both.
+    private static func publisherURL(_ raw: String, source: String, hidden: Set<String>) -> URL? {
+        let article, feed: String
+        if source == "UN News",
+           raw.wholeMatch(of: #/https:\/\/news\.un\.org\/(?:feed\/view\/)?(?:en|zh)\/story\/[0-9]{4}\/(?:0[1-9]|1[0-2])\/[1-9][0-9]{3,11}/#) != nil {
+            article = raw.replacingOccurrences(of: "/feed/view/", with: "/")
+            feed = article.replacingOccurrences(of: "news.un.org/", with: "news.un.org/feed/view/")
+        } else if source == "Crunchyroll News",
+                  raw.wholeMatch(of: #/https:\/\/(?:www\.)?crunchyroll\.com\/news\/[a-z0-9-]+\/[0-9]{4}\/[0-9]{1,2}\/[0-9]{1,2}\/[a-z0-9-]+/#) != nil {
+            feed = raw.replacingOccurrences(of: "https://www.", with: "https://")
+            article = feed.replacingOccurrences(of: "https://", with: "https://www.")
+        } else {
+            article = raw
+            feed = raw
+        }
+        if !hidden.isEmpty && Set([article, feed]).contains(where: {
+            hidden.contains("feed-" + LibraryDraft.digest(Data($0.utf8)).prefix(24))
+        }) { return nil }
+        return URL(string: article, encodingInvalidCharacters: false)
+    }
+
     private static func alternatives(for story: Story, sites: [String: [String]], hidden: Set<String>) -> [ReportAddress] {
         guard let reports = story.readingSources?.reports, let origin = NewsDate.date(story.publishedAt)
         else { return [] }
@@ -177,10 +233,9 @@ struct PublisherPage: Hashable, Sendable {
                   report.title.utf16.count <= 180, report.title.rangeOfCharacter(from: .controlCharacters) == nil,
                   !report.title.contains("<"), !report.title.contains(">"),
                   report.url.utf8.count <= 2500,
-                  let url = URL(string: report.url, encodingInvalidCharacters: false), allows(url, domains: domains),
+                  let url = publisherURL(report.url, source: report.source, hidden: hidden), allows(url, domains: domains),
                   url.path(percentEncoded: true).count >= 3, url.fragment == nil,
                   domains.contains(where: { url.host == $0 || url.host == "www." + $0 }),
-                  !hidden.contains("feed-" + LibraryDraft.digest(Data(report.url.utf8)).prefix(24)),
                   used.insert(publisher(report.source)).inserted else { return nil }
             return ReportAddress(source: report.source, title: report.title, publishedAt: report.publishedAt,
                                  url: url, domains: domains)
@@ -211,6 +266,30 @@ struct PublisherPage: Hashable, Sendable {
         return false
     }
 
+    /// WebKit receives the downloaded bytes with an explicit encoding. Follow
+    /// the BOM and HTTP label first, then genuine charset declarations in HTML.
+    static func documentEncoding(_ data: Data, http: String?) -> String {
+        if data.starts(with: [0xef, 0xbb, 0xbf]) { return "utf-8" }
+        if data.starts(with: [0xff, 0xfe]) { return "utf-16le" }
+        if data.starts(with: [0xfe, 0xff]) { return "utf-16be" }
+        let label: String
+        if let value = http?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+            label = value.lowercased()
+        } else {
+            let header = String(decoding: data.prefix(4096), as: UTF8.self).lowercased()
+            guard let charset = header.firstMatch(of: #/<meta\b[^>]*?[\s;]charset\s*=\s*["']?([a-z0-9._-]+)/#)
+            else { return "utf-8" }
+            label = String(charset.1)
+        }
+        switch label {
+        case "gb2312", "gb_2312-80", "gbk", "x-gbk", "gb18030": return "gb18030"
+        case "big5", "big5-hkscs", "cn-big5", "x-x-big5": return "big5"
+        case "shift_jis", "shift-jis", "sjis", "windows-31j": return "shift_jis"
+        case "iso-8859-1", "windows-1252": return "windows-1252"
+        default: return http ?? "utf-8"
+        }
+    }
+
     init?(_ story: Story, sites: [String: [String]]? = nil, hidden: Set<String> = []) {
         // The authenticated community labels media explicitly. The public
         // edition omits kind, but retains the audited source and article ID.
@@ -232,13 +311,15 @@ struct PublisherPage: Hashable, Sendable {
             guard Self.newsrooms[story.source] == nil,
                   story.platform == nil || (story.platform == "Sina" && story.source == "Sina News")
             else { return nil }
-            article = origin
+            guard let resolved = Self.publisherURL(origin.absoluteString, source: story.source, hidden: hidden)
+            else { return nil }
+            article = resolved
         }
         guard Self.allows(article, domains: domains) else { return nil }
         primary = ReportAddress(source: story.source, title: story.title, publishedAt: story.publishedAt,
                                 url: article, domains: domains)
         alternatives = Self.alternatives(for: story, sites: sites ?? Self.approved, hidden: hidden)
-        requiresFullReport = story.ranking?.home == true || story.englishRank != nil || !alternatives.isEmpty
+        requiresFullReport = story.ranking?.home == true || story.englishRank != nil
         id = story.id
         lead = story.brief
         if let copy = story.fullText, let license = copy.terms(for: story) {
@@ -267,7 +348,10 @@ struct PublisherPage: Hashable, Sendable {
             guard !Task.isCancelled else { return .unavailable }
             let result = await load(report)
             guard !Task.isCancelled else { return .unavailable }
-            if case .ready = result { return result }
+            // A complete short item passed the extractor's access, safety
+            // and end-of-article checks. Keep it if no longer report works.
+            if case .ready(let body) = result,
+               report != primary || alternatives.isEmpty || Self.complete(body.paragraphs) { return result }
             if report == primary { primaryResult = result }
         }
         return primaryResult
@@ -286,10 +370,10 @@ struct PublisherPage: Hashable, Sendable {
         let original = address == primary
         guard read.status == "ok", let paragraphs = read.paragraphs,
               original || alternatives.contains(address),
-              !requiresFullReport || Self.complete(paragraphs),
               let article = ArticleBody(paragraphs: paragraphs, byline: read.byline ?? "", headline: address.title,
                                         lead: original ? lead : "", source: address.source,
-                                        alternate: original ? nil : address)
+                                        alternate: original ? nil : address),
+              (original && !requiresFullReport) || Self.complete(article.paragraphs)
         else { return .unavailable }
         return .ready(article)
     }

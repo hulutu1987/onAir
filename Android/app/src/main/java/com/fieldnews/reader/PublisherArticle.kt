@@ -39,6 +39,19 @@ internal fun ArticleText.repeatsLead(lead: String): Boolean {
     return key in opening || key.length >= 20 && opening.joinToString(" ").startsWith(key)
 }
 
+// Measure the paragraphs that will actually be displayed. Repeated bylines,
+// navigation labels and headline copies must not qualify a teaser.
+internal fun ArticleText.fullLength(): Boolean {
+    val length = paragraphs.sumOf { it.length }
+    if (length < 220 || paragraphs.size < 3) return false
+    val han = paragraphs.sumOf { p ->
+        p.codePoints().filter { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }.count()
+    }
+    val chinese = han * 4 > length
+    return (chinese || length >= 650) &&
+        paragraphs.filter { it.length >= (if (chinese) 24 else 48) }.toSet().size >= 3
+}
+
 private fun secureArticleURL(value: String): HttpUrl? {
     if (value.length > 4096 || !value.startsWith("https://") ||
         value.any { it.isWhitespace() || it == '\\' || it.isISOControl() } ||
@@ -54,8 +67,16 @@ internal data class PublisherArticle(
     val publishedAt: String, val supplied: ArticleText? = null,
     val alternatives: List<PublisherArticle> = emptyList(), val requireFull: Boolean = false
 ) {
+    // BBC Sport publishes an international address for the same report.
+    // Both the regional redirect and the network retry must preserve the path and query.
+    val internationalURL: HttpUrl?
+        get() = if (source == "BBC Sport" && url.host == "www.bbc.co.uk" &&
+            "bbc.co.uk" in hosts && url.encodedPath.startsWith("/sport/") && url.fragment == null)
+            url.newBuilder().host("www.bbc.com").build() else null
+
     fun approved(value: String): HttpUrl? = secureArticleURL(value)?.takeIf { link ->
-        hosts.any { link.host == it || link.host.endsWith(".$it") } &&
+        val international = link.host == "www.bbc.com" && value == internationalURL?.toString()
+        (international || hosts.any { link.host == it || link.host.endsWith(".$it") }) &&
             !encodedSeparator.containsMatchIn(value) &&
             link.pathSegments.none { part ->
                 part.lowercase() in nonArticlePaths || part.any { it.isISOControl() || it in "?#\\/" }
@@ -74,6 +95,30 @@ internal data class PublisherArticle(
             "comment", "comments", "community", "post", "posts", "social", "login", "signin", "account",
             "redirect", "proxy", "share", "api", "feed", "go", "out")
         private val actors = mapOf("Reuters" to "reuters.com", "AP" to "apnews.com", "The Guardian" to "theguardian.com")
+        // Canonicalize two known, same-publisher RSS redirects only. The
+        // source ID remains tied to the raw URL, and /feed/ stays blocked.
+        private val unStory = Regex("""https://news\.un\.org/(?:feed/view/)?(?:en|zh)/story/[0-9]{4}/(?:0[1-9]|1[0-2])/[1-9][0-9]{3,11}""")
+        private val crunchyrollStory = Regex("""https://(?:www\.)?crunchyroll\.com/news/[a-z0-9-]+/[0-9]{4}/[0-9]{1,2}/[0-9]{1,2}/[a-z0-9-]+""")
+        private fun publisherURL(source: String, url: String): String = when {
+            source == "UN News" && unStory.matches(url) -> url.replace("/feed/view/", "/")
+            source == "Crunchyroll News" && crunchyrollStory.matches(url) ->
+                url.replace("https://crunchyroll.com/", "https://www.crunchyroll.com/")
+            else -> url
+        }
+
+        private fun hiddenReport(source: String, canonical: String, hidden: Set<String>): Boolean {
+            if (hidden.isEmpty()) return false
+            fun blocked(link: String) = "feed-" + link.keyDigest().take(24) in hidden
+            if (blocked(canonical)) return true
+            return when {
+                source == "UN News" && unStory.matches(canonical) ->
+                    blocked(canonical.replace("news.un.org/", "news.un.org/feed/view/"))
+                source == "Crunchyroll News" && crunchyrollStory.matches(canonical) ->
+                    blocked(canonical.replace("https://www.crunchyroll.com/", "https://crunchyroll.com/"))
+                else -> false
+            }
+        }
+
         private fun hosts(directory: JSONObject, source: String): Set<String>? {
             val domains = directory.optJSONArray(source) ?: return null
             return (0 until domains.length()).mapNotNull { domains.opt(it) as? String }.toSet()
@@ -92,7 +137,8 @@ internal data class PublisherArticle(
                 val title = ref.opt("title") as? String ?: return@mapNotNull null
                 val publishedAt = ref.opt("publishedAt") as? String ?: return@mapNotNull null
                 val date = ref.instant("publishedAt") ?: return@mapNotNull null
-                val link = ref.opt("url") as? String ?: return@mapNotNull null
+                val original = ref.opt("url") as? String ?: return@mapNotNull null
+                val link = publisherURL(source, original)
                 val hosts = hosts(directory, source) ?: return@mapNotNull null
                 if (source in actors || hosts.any { it in used } || title.trim().length < 5 || title.length > 180 ||
                     title.any { it.isISOControl() || it in "<>" } || forbidden.containsMatchIn(title) ||
@@ -102,7 +148,7 @@ internal data class PublisherArticle(
                 if (report.approved(link) == null || link.length > 2500 || report.url.toString() != link ||
                     report.url.fragment != null || report.url.encodedPath.length < 3 || "//" in report.url.encodedPath ||
                     hosts.none { report.url.host == it || report.url.host == "www.$it" }) return@mapNotNull null
-                if ("feed-" + link.keyDigest().take(24) in hidden) return@mapNotNull null
+                if (hiddenReport(source, link, hidden)) return@mapNotNull null
                 used.addAll(hosts)
                 report
             }
@@ -122,7 +168,7 @@ internal data class PublisherArticle(
                     "author", "forwardedBy", "submittedBy").any { !story.isNull(it) }) return null
             val hosts = hosts(directory, source) ?: return null
             val link = when (story.str("platform")) {
-                "" -> if (source !in actors) url else return null
+                "" -> if (source !in actors) publisherURL(source, url) else return null
                 "Sina" -> if (source == "Sina News") url else return null
                 "Bluesky" -> {
                     val actor = actors[source] ?: return null
@@ -138,9 +184,9 @@ internal data class PublisherArticle(
             }
             val primary = PublisherArticle(secureArticleURL(link) ?: return null, source, hosts,
                 story.str("title"), story.str("publishedAt"))
-            if (primary.approved(link) == null) return null
+            if (primary.approved(link) == null || hiddenReport(source, link, hidden)) return null
             val alternatives = alternatives(story, directory, hosts, published, now, hidden)
-            val plan = primary.copy(alternatives = alternatives, requireFull = alternatives.isNotEmpty() ||
+            val plan = primary.copy(alternatives = alternatives, requireFull =
                 story.optJSONObject("ranking")?.optBoolean("home") == true || story.optInt("englishRank") in 1..10)
             val text = story.optJSONObject("fullText") ?: return plan
             if (!story.isNull("platform") || !story.isNull("handle") || text.length() != 4 ||
@@ -160,38 +206,25 @@ internal data class PublisherArticle(
         }
     }
 
-    private fun parse(value: JSONObject, checkLength: Boolean = false): ArticleText? {
+    private fun parse(value: JSONObject): ArticleText? {
         val parts = value.optJSONArray("paragraphs") ?: return null
         if (parts.length() !in 1..420) return null
         val byline = readable(value.opt("byline") as? String ?: "")
         if (byline.length > 360 || forbidden.containsMatchIn(byline)) return null
         val header = setOf(readable(title), byline, readable(source))
         val paragraphs = mutableListOf<String>()
-        val prose = if (checkLength) mutableSetOf<String>() else null
         var length = 0
-        var han = 0L
         for (i in 0 until parts.length()) {
             val raw = parts.opt(i) as? String ?: return null
             length += raw.length
             if (raw.length > 9000 || length > 90_000 || forbidden.containsMatchIn(raw)) return null
-            if (prose != null) {
-                prose.add(raw)
-                han += raw.codePoints().filter { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }.count()
-            }
+            if ('\uFFFD' in raw) return null
             val line = readable(raw)
             // Only strip repeated opening metadata and adjacent duplicate blocks.
             // Punctuation, signed numbers and recurring quotes can change the story.
             if (line.isBlank() || line == paragraphs.lastOrNull() ||
                 (paragraphs.isEmpty() && line in header)) continue
             paragraphs += line
-        }
-        // Recheck the publisher's current response against the same floors as
-        // the collector. A page can change into a teaser after a successful scan.
-        // Supplied, licensed articles are validated separately by the collector.
-        if (prose != null) {
-            val chinese = han * 4 > length
-            val minimum = if (chinese) 24 else 48
-            if (length < (if (chinese) 220 else 650) || prose.count { it.length >= minimum } < 3) return null
         }
         return if (paragraphs.isEmpty()) null else ArticleText(paragraphs, byline)
     }
@@ -205,7 +238,8 @@ internal data class PublisherArticle(
             val response = JSONObject(result)
             when (response.str("status")) {
                 "restricted" -> ArticleRead.Restricted
-                "ok" -> parse(response, requireFull)?.let { ArticleRead.Ready(it) } ?: ArticleRead.Unavailable
+                "ok" -> parse(response)?.takeIf { !requireFull || it.fullLength() }
+                    ?.let { ArticleRead.Ready(it) } ?: ArticleRead.Unavailable
                 else -> ArticleRead.Unavailable
             }
         } catch (_: Exception) { ArticleRead.Unavailable }

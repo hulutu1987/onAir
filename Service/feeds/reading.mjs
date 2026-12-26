@@ -14,6 +14,19 @@ for(const {source,host} of sources){
 for(const [name,host] of [['The Guardian','theguardian.com'],['Reuters','reuters.com'],['AP','apnews.com']])
   hosts.set(name,new Set([host,'www.'+host]))
 
+// The article desk is an explicit subdomain. Keep all other subdomains closed.
+hosts.get('CGTN').add('news.cgtn.com')
+
+// UN RSS entries use a publisher-owned redirect. Resolve just the documented
+// story path before requesting it. Never follow a caller-supplied redirect.
+function articlePage(source,url) {
+  if(source==='UN News' && /^https:\/\/news\.un\.org\/feed\/view\/(?:en|zh)\/story\/[0-9]{4}\/(?:0[1-9]|1[0-2])\/[1-9][0-9]{3,11}$/u.test(url))
+    return url.replace('/feed/view/','/')
+  if(source==='Crunchyroll News' && /^https:\/\/crunchyroll\.com\/news\/[a-z0-9-]+\/[0-9]{4}\/[0-9]{1,2}\/[0-9]{1,2}\/[a-z0-9-]+$/u.test(url))
+    return url.replace('https://crunchyroll.com/','https://www.crunchyroll.com/')
+  return url
+}
+
 export function safePage({source,url,title}={}) {
   if(typeof title!=='string'||title.trim().length<5||title.length>180||/[<>\p{Cc}]/u.test(title)||
       typeof url!=='string'||url.length>2500||!/^https:\/\/[a-z0-9.-]+\//.test(url)||
@@ -39,7 +52,7 @@ export function primaryPage(row){
     if(!ref)return
     url=ref.url
   }else if(row.platform&&row.platform!=='Sina')return
-  const page={source,title,url}
+  const page={source,title,url:articlePage(source,url)}
   if(safePage(page))return page
 }
 

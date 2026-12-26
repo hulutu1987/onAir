@@ -1,10 +1,12 @@
 import Foundation
+import os
 import WebKit
 
 /// Deliberately independent from the community session and the user's browser.
 /// Only the HTTPS document itself is fetched. Everything else stays offline.
-private final class PublisherDownload: NSObject, URLSessionTaskDelegate {
+private final class PublisherDownload: NSObject, URLSessionDataDelegate {
     let page: ReportAddress
+    private let receivedHTTP = OSAllocatedUnfairLock(initialState: false)
     init(_ page: ReportAddress) { self.page = page }
 
     struct HTML: Sendable {
@@ -14,9 +16,17 @@ private final class PublisherDownload: NSObject, URLSessionTaskDelegate {
     }
     enum Failure: Error { case restricted, unavailable }
 
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        receivedHTTP.withLock { $0 = true }
+        completionHandler(.allow)
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        guard let address = request.url, PublisherPage.allows(address, domains: page.domains),
+        receivedHTTP.withLock { $0 = true }
+        guard let address = request.url, let previous = response.url,
+              page.allowsDownload(address, redirectedFrom: previous),
               request.httpMethod == "GET", task.countOfBytesReceived == 0 else {
             completionHandler(nil)
             return
@@ -26,6 +36,7 @@ private final class PublisherDownload: NSObject, URLSessionTaskDelegate {
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        if challenge.failureResponse != nil { receivedHTTP.withLock { $0 = true } }
         let trust = challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust
         completionHandler(trust ? .performDefaultHandling : .cancelAuthenticationChallenge, nil)
     }
@@ -38,18 +49,39 @@ private final class PublisherDownload: NSObject, URLSessionTaskDelegate {
         return request
     }
 
-    func document() async throws -> HTML {
+    private func makeSession(resourceTimeout: TimeInterval) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         config.urlCache = nil
-        config.timeoutIntervalForResource = 13
-        let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        config.timeoutIntervalForResource = resourceTimeout
+        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }
+
+    func document() async throws -> HTML {
+        let budget: TimeInterval = 13
+        let deadline = ProcessInfo.processInfo.systemUptime + budget
+        var session = makeSession(resourceTimeout: budget)
         defer { session.invalidateAndCancel() }
-        let (bytes, raw) = try await session.bytes(for: Self.request(page.url))
+        let bytes: URLSession.AsyncBytes
+        let raw: URLResponse
+        do {
+            (bytes, raw) = try await session.bytes(for: Self.request(page.url))
+        } catch {
+            // One connection retry at most. A redirect, HTTP refusal or body
+            // failure is never grounds to try the international site.
+            try Task.checkCancellation()
+            guard let fallback = page.connectionFallback(after: error, receivedHTTP: receivedHTTP.withLock({ $0 }))
+            else { throw error }
+            session.invalidateAndCancel()
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0 else { throw error }
+            session = makeSession(resourceTimeout: remaining)
+            (bytes, raw) = try await session.bytes(for: Self.request(fallback))
+        }
         guard let response = raw as? HTTPURLResponse, let final = response.url,
-              PublisherPage.allows(final, domains: page.domains) else { throw Failure.unavailable }
+              page.allowsDownload(final) else { throw Failure.unavailable }
         let policy = response.value(forHTTPHeaderField: "X-Robots-Tag")
         if [401, 402, 403, 429, 451].contains(response.statusCode)
             || PublisherPage.restrictedByPublisher(policy) {
@@ -66,11 +98,7 @@ private final class PublisherDownload: NSObject, URLSessionTaskDelegate {
         }
         try Task.checkCancellation()
         guard !data.isEmpty else { throw Failure.unavailable }
-        // Use the publisher's declared encoding when available. Some Chinese
-        // sites declare GBK inside the document instead of in the HTTP header.
-        let header = String(decoding: data.prefix(4096), as: UTF8.self).lowercased()
-        let encoding = response.textEncodingName
-            ?? (header.range(of: #"charset\s*=\s*["']?gb(2312|k|18030)"#, options: .regularExpression) == nil ? "utf-8" : "gb18030")
+        let encoding = PublisherPage.documentEncoding(data, http: response.textEncodingName)
         return HTML(data: data, url: final, encoding: encoding)
     }
 }

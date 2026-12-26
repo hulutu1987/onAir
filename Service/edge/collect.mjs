@@ -52,7 +52,7 @@ export async function collect({seen=new Map(),previousWire=[],previousHome,photo
       }})
     const now=Date.now()
     if(!check)throw Error('Missing publisher page checker')
-    const reading=await planReading({stories,candidates,previous:previousHome,check,holdMs,now})
+    const reading=await planReading({stories,candidates,bulletins,previous:previousHome,check,holdMs,now})
     const {items,since}=await prepareHome({stories,candidates,photos,env,previous:previousHome,now,reading})
       .catch(async error=>{
         await onReadingFailure?.(reading.checks)
@@ -90,7 +90,9 @@ export async function collect({seen=new Map(),previousWire=[],previousHome,photo
     if(!leads.every(reading.exported))throw Error('Missing full reading route')
     Object.defineProperty(edition,'readingChecks',{value:reading.checks})
     edition.editionStatus.reading={...reading.stats,global:edition.top.length,english:leads.filter(r=>r.englishRank).length,
-      alternatives:edition.stories.filter(r=>r.readingSources?.length).length}
+      alternatives:edition.stories.filter(r=>r.readingSources?.length).length,
+      ordinary:edition.stories.length-leads.length,
+      ordinaryAlternatives:edition.stories.filter(r=>!r.ranking.home&&!r.englishRank&&r.readingSources?.length).length}
     edition.editionStatus.homeSince=since??updatedAt
     edition.editionStatus.homeRefreshAfter=new Date(Date.parse(since??updatedAt)+holdMs).toISOString()
     // Operator-only statistics. Never include market histories or raw

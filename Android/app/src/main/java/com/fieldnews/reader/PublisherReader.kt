@@ -12,6 +12,11 @@ import kotlinx.coroutines.*
 import okhttp3.*
 import org.json.JSONObject
 import java.io.IOException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.nio.charset.Charset
+import javax.net.ssl.SSLException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
@@ -39,7 +44,7 @@ internal object PublisherReader {
         }).build()
 
     private val restrictions = Regex("""\b(?:nosnippet|noarchive|noindex|noai|notranslate|none|max-snippet\s*:\s*0)\b""")
-    private val namedRule = Regex("""^([a-z0-9_.*-]+)\s*:\s*(.*)$""")
+    private val namedRule = Regex("""^([a-z0-9_.*/-]+)\s*:\s*(.*)$""")
     private val options = setOf("max-snippet", "max-image-preview", "max-video-preview", "unavailable_after")
 
     // A named agent scopes subsequent directives in this header field only.
@@ -72,6 +77,29 @@ internal object PublisherReader {
         data object Missing : Page
     }
 
+    // OkHttp uses UTF-8 when the HTTP header does not declare a charset.
+    // Some newsrooms declare a legacy encoding only in the HTML head.
+    private val metaCharset = Regex(
+        """<meta\s+[^>]*?\bcharset\s*=\s*["']?\s*([a-z0-9._-]+)""", RegexOption.IGNORE_CASE)
+    internal fun decodeHTML(body: ResponseBody): String {
+        if (body.contentType()?.charset() != null) return body.string()
+        val prefix = body.source().peek().use { probe ->
+            probe.request(1024)
+            probe.readString(minOf(1024L, probe.buffer.size), Charsets.ISO_8859_1)
+        }
+        // Retain OkHttp's byte-order-mark precedence.
+        if (prefix.startsWith("\u00ef\u00bb\u00bf") || prefix.startsWith("\u00ff\u00fe") ||
+            prefix.startsWith("\u00fe\u00ff") || prefix.startsWith("\u0000\u0000")) return body.string()
+        val label = metaCharset.find(prefix)?.groupValues?.get(1)?.lowercase()
+        val charset = when (label) {
+            "gb2312", "gb_2312-80", "gbk", "x-gbk", "gb18030" -> "GB18030"
+            "big5", "big5-hkscs", "shift_jis", "euc-jp", "euc-kr", "windows-1252", "windows-1251" -> label
+            "iso-8859-1" -> "windows-1252"
+            else -> return body.string()
+        }
+        return body.bytes().toString(Charset.forName(charset))
+    }
+
     private fun page(source: PublisherArticle, response: Response): Page {
         if (response.code in setOf(401, 402, 403, 429, 451) ||
             response.headers("X-Robots-Tag").any(::restricted)) return Page.Restricted
@@ -86,15 +114,27 @@ internal object PublisherReader {
             mime.type == "application" && mime.subtype == "xhtml+xml"
         if (response.code != 200 || !article ||
             body.contentLength() > byteLimit || body.source().request(byteLimit + 1)) return Page.Missing
-        return Page.Html(body.string())
+        return Page.Html(decodeHTML(body))
     }
 
-    private suspend fun fetch(source: PublisherArticle, url: HttpUrl): Page =
+    // Called only before a response arrives. No retry for an HTTP status, a failed
+    // body read or a rejected document. The normal client verifies TLS on both hosts.
+    internal fun networkRetry(source: PublisherArticle, step: Int, failure: IOException): HttpUrl? {
+        if (step != 0 || failure !is UnknownHostException && failure !is SocketException &&
+            failure !is SocketTimeoutException && failure !is SSLException) return null
+        val alternative = source.internationalURL ?: return null
+        return source.approved(alternative.toString())
+    }
+
+    private suspend fun fetch(source: PublisherArticle, url: HttpUrl, step: Int): Page =
         suspendCancellableCoroutine { result ->
             val call = client.newCall(request(source, url))
             result.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) { result.resume(Page.Missing) }
+                override fun onFailure(call: Call, e: IOException) {
+                    val next = if (call.isCanceled()) null else networkRetry(source, step, e)
+                    result.resume(if (next == null) Page.Missing else Page.Redirect(next))
+                }
                 override fun onResponse(call: Call, response: Response) {
                     val received = try { response.use { page(source, it) } } catch (_: Exception) { Page.Missing }
                     result.resume(received)
@@ -111,7 +151,11 @@ internal object PublisherReader {
     internal suspend fun resolve(source: PublisherArticle, load: suspend (PublisherArticle) -> ArticleRead): ArticleRead {
         source.supplied?.let { return ArticleRead.Ready(it) }
         val primary = load(source)
-        if (primary is ArticleRead.Ready) return primary
+        // A complete, naturally short article can pass the local extractor
+        // without meeting the stricter front-page length. Keep it as the
+        // fallback when no longer report from this event is readable.
+        if (primary is ArticleRead.Ready &&
+            (source.alternatives.isEmpty() || primary.article.fullLength())) return primary
         for (report in source.alternatives) {
             currentCoroutineContext().ensureActive()
             val result = load(report)
@@ -129,8 +173,8 @@ internal object PublisherReader {
         return try {
             withTimeoutOrNull(timeout) {
                 var url = source.url
-                repeat(4) {
-                    when (val loaded = fetch(source, url)) {
+                repeat(4) { step ->
+                    when (val loaded = fetch(source, url, step)) {
                         is Page.Redirect -> url = loaded.next
                         Page.Missing -> return@withTimeoutOrNull ArticleRead.Unavailable
                         Page.Restricted -> return@withTimeoutOrNull ArticleRead.Restricted

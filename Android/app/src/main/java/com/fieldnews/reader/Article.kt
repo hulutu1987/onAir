@@ -751,6 +751,15 @@ private fun ArticleReading(vm: NewsVM, story: JSONObject, picker: Boolean,
                     Modifier.testTag("article.original").clickable { openPublisher(context, vm, publisher.url) },
                     color = Signal, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             } else OriginalButton("Read original · " + publisher.source) { openPublisher(context, vm, publisher.url) }
+            if ((page == ArticleRead.Restricted || page == ArticleRead.Unavailable) &&
+                publisher.alternatives.isNotEmpty()) {
+                SmallNote("Same event · Other publishers")
+                publisher.alternatives.forEachIndexed { index, report ->
+                    OriginalButton(report.source + " · " + report.title, "article.other.$index") {
+                        openPublisher(context, vm, report.url)
+                    }
+                }
+            }
         }
         val link = story.str("url")
         if (link.isNotBlank() && (publisher == null || social)) {

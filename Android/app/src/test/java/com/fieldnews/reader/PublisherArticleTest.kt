@@ -5,6 +5,8 @@ import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -19,6 +21,44 @@ class PublisherArticleTest {
             .put("id", "feed-" + url.keyDigest().take(24))
             .put("review", JSONObject().put("safety", "passed").put("sourceStatus", "matched"))
     private fun plan(story: JSONObject) = PublisherArticle.from(story, directory, Instant.parse("2026-12-22T12:30:00Z"))
+
+    @Test fun sportRedirectMustPreserveThePublishedArticleAndQuery() {
+        val uk = "https://www.bbc.co.uk/sport/football/articles/sample"
+        val en = "https://www.bbc.com/sport/football/articles/sample"
+        val page = checkNotNull(plan(sample(uk, "BBC Sport")))
+        assertEquals(uk, page.url.toString())
+        assertEquals(en, page.approved(en)?.toString())
+        assertEquals(en, PublisherReader.request(page, en.toHttpUrl()).url.toString())
+        for (other in listOf(en + "2", en + "?lang=en", en + "#next",
+            en.replace("www.", "foo."), en.replace("https:", "http:"), en.replace(".com/", ".com.example/"))) {
+            assertNull(page.approved(other))
+        }
+        val query = checkNotNull(plan(sample(uk + "?edition=2", "BBC Sport")))
+        assertEquals(en + "?edition=2", query.approved(en + "?edition=2")?.toString())
+        assertNull(query.approved(en))
+        assertNull(plan(sample(en, "BBC Sport")))
+        assertNull(page.copy(source = "Unrelated").approved(en))
+        assertNull(page.copy(url = uk.replace("sport/", "news/").toHttpUrl()).approved(en.replace("sport/", "news/")))
+    }
+
+    @Test fun sportNetworkRetryOnlyAppliesToAnInitialConnectionFailure() {
+        val uk = "https://www.bbc.co.uk/sport/football/articles/sample?edition=2"
+        val en = uk.replace("bbc.co.uk", "bbc.com").toHttpUrl()
+        val page = checkNotNull(plan(sample(uk, "BBC Sport")))
+        for (error in listOf(java.net.UnknownHostException(), java.net.ConnectException(),
+            java.net.SocketTimeoutException(), javax.net.ssl.SSLHandshakeException("TLS"))) {
+            assertEquals(en, PublisherReader.networkRetry(page, 0, error))
+            assertNull(PublisherReader.networkRetry(page, 1, error))
+            assertNull(PublisherReader.networkRetry(checkNotNull(plan(sample())), 0, error))
+            assertNull(PublisherReader.networkRetry(page.copy(source = "Other"), 0, error))
+            assertNull(PublisherReader.networkRetry(page.copy(hosts = emptySet()), 0, error))
+            assertNull(PublisherReader.networkRetry(page.copy(url = en), 0, error))
+            assertNull(PublisherReader.networkRetry(page.copy(url = uk.replace("sport/", "news/").toHttpUrl()), 0, error))
+        }
+        assertNull(PublisherReader.networkRetry(page, 0, java.io.IOException("other")))
+        assertNull(PublisherReader.networkRetry(page, 0, java.net.ProtocolException()))
+        assertEquals(uk, page.url.toString())
+    }
 
     private fun alternate() = JSONObject().put("source", "Sina News")
         .put("title", "同一事件的另一篇报道")
@@ -81,7 +121,7 @@ class PublisherArticleTest {
 
     @Test fun primaryAndLicensedBodiesNeverContactOtherNewsrooms() = runBlocking {
         val row = checkNotNull(plan(withReports(alternate(), second())))
-        val article = ArticleText(listOf("One paragraph.", "Another paragraph."), "Reporter")
+        val article = ArticleText(english.toList(), "Reporter")
         val calls = mutableListOf<String>()
         val result = PublisherReader.resolve(row) { calls.add(it.source); ArticleRead.Ready(article) }
         assertEquals(listOf("BBC News"), calls)
@@ -96,12 +136,97 @@ class PublisherArticleTest {
         val home = sample().put("ranking", JSONObject().put("home", true))
         val ranked = sample().put("englishRank", 5)
         val fallback = checkNotNull(plan(withReports(alternate())))
-        for (report in listOf(checkNotNull(plan(home)), checkNotNull(plan(ranked)), fallback, fallback.alternatives.single())) {
+        val homeWithAlternate = withReports(alternate()).put("ranking", JSONObject().put("home", true))
+        for (report in listOf(checkNotNull(plan(home)), checkNotNull(plan(ranked)),
+            checkNotNull(plan(homeWithAlternate)), fallback.alternatives.single())) {
             assertEquals(ArticleRead.Unavailable, report.decoded(returned("ok", "One.", "Two.", "Three.")))
             assertEquals(ArticleRead.Unavailable, report.decoded(returned("ok", english[0], english[1], english[0])))
             assertTrue(report.decoded(returned("ok", *english)) is ArticleRead.Ready)
             assertTrue(report.decoded(returned("ok", *chinese)) is ArticleRead.Ready)
         }
+    }
+
+    @Test fun initiallyReadableShortArticleSurvivesFailedAlternatesButNotAtTheExpenseOfALongerReport() = runBlocking {
+        val primary = checkNotNull(plan(withReports(alternate(), second())))
+        val shorter = returned("ok", english[0], english[1])
+        val longer = returned("ok", *english)
+        val original = primary.decoded(shorter) as ArticleRead.Ready
+        assertEquals(plan(sample())?.decoded(shorter), original)
+        assertEquals(ArticleRead.Unavailable, primary.alternatives.first().decoded(shorter))
+        val calls = mutableListOf<String>()
+        val recovered = PublisherReader.resolve(primary) { report ->
+            calls += report.source
+            if (report == primary) original else ArticleRead.Restricted
+        }
+        assertEquals(listOf("BBC News", "Sina News", "CNA"), calls)
+        assertEquals(original, recovered)
+        assertNull((recovered as ArticleRead.Ready).alternate)
+        val winner = PublisherReader.resolve(primary) { report ->
+            report.decoded(if (report == primary.alternatives.last()) longer else shorter)
+        } as ArticleRead.Ready
+        assertEquals("CNA", winner.alternate?.source)
+        assertEquals(3, winner.article.paragraphs.size)
+        assertEquals(ArticleRead.Unavailable, PublisherReader.resolve(primary) { ArticleRead.Unavailable })
+    }
+
+    @Test fun unNewsFeedAliasIsExactAndBothFormsHonorHiddenReports() {
+        for (language in listOf("en", "zh")) {
+            val raw = "https://news.un.org/feed/view/$language/story/2026/12/1169074"
+            val normal = raw.replace("/feed/view/", "/")
+            val item = sample(raw, "UN News")
+            val primary = checkNotNull(plan(item))
+            assertEquals(normal, primary.url.toString())
+            assertEquals(raw, item.str("url"))
+            assertNull(primary.approved(raw))
+            val ref = second().put("source", "UN News").put("url", normal)
+            val story = withReports(ref)
+            assertEquals(normal, plan(story)?.alternatives?.single()?.url.toString())
+            for (link in listOf(normal, raw)) {
+                val hidden = setOf("feed-" + link.keyDigest().take(24))
+                assertNull(PublisherArticle.from(item, directory, hidden = hidden))
+                assertTrue(checkNotNull(PublisherArticle.from(story, directory, hidden = hidden)).alternatives.isEmpty())
+            }
+            for (bad in listOf(raw + "?next=evil", raw + "#other", raw + "/api",
+                raw.replace("/12/", "/13/"), raw.replace("/view/", "/profile/"),
+                raw.replace("/story/", "/users/"), raw.replace("news.un.org", "news.un.org.example.com"),
+                raw.replace("1169074", "abc"), raw.replace("/$language/", "/xx/")))
+                assertNull(bad, plan(sample(bad, "UN News")))
+        }
+        assertNull(plan(sample("https://www.bbc.com/feed/view/en/story/2026/12/1169074")))
+    }
+
+    @Test fun crunchyrollAliasesAreCanonicalizedOnlyOnSpecificNewsPaths() {
+        val raw = "https://crunchyroll.com/news/latest/2026/12/26/new-episode"
+        val canonical = raw.replace("https://", "https://www.")
+        val main = sample(raw, "Crunchyroll News")
+        val alternate = second().put("source", "Crunchyroll News").put("url", canonical)
+        assertEquals(canonical, plan(main)?.url.toString())
+        assertEquals(canonical, plan(withReports(alternate))?.alternatives?.single()?.url.toString())
+        for (alias in listOf(raw, canonical)) {
+            val hidden = setOf("feed-" + alias.keyDigest().take(24))
+            assertNull(PublisherArticle.from(main, directory, hidden = hidden))
+            assertTrue(checkNotNull(PublisherArticle.from(withReports(alternate), directory, hidden = hidden))
+                .alternatives.isEmpty())
+        }
+        val other = raw.replace("/news/", "/other/")
+        assertEquals(other, plan(sample(other, "Crunchyroll News"))?.url.toString())
+        assertNull(plan(sample(raw + "?redirect=abc", "Crunchyroll News")))
+        assertNull(plan(sample(raw.replace("crunchyroll.com", "crunchyroll.com.example.com"), "Crunchyroll News")))
+    }
+
+    @Test fun htmlCharsetUsesEncodingDeclarationWithoutOverridingHeaderOrByteOrderMark() {
+        val html = "text/html".toMediaType()
+        val text = "<meta http-equiv='Content-Type' content='text/html; charset=GB2312'><p>校对财经新闻，保留数字 12。</p>"
+        val bytes = text.toByteArray(charset("GB18030"))
+        assertEquals(text, PublisherReader.decodeHTML(bytes.toResponseBody(html)))
+        val big5 = "<meta charset=\"Big5\"><p>新聞報導，金融市場。</p>"
+        assertEquals(big5, PublisherReader.decodeHTML(big5.toByteArray(charset("Big5")).toResponseBody(html)))
+        assertEquals(text, PublisherReader.decodeHTML(text.toByteArray().toResponseBody("text/html; charset=UTF-8".toMediaType())))
+        assertEquals(text, PublisherReader.decodeHTML(("\uFEFF" + text).toByteArray().toResponseBody(html)))
+        val plain = "<html><p>Brève mise à jour.</p></html>"
+        assertEquals(plain, PublisherReader.decodeHTML(plain.toByteArray().toResponseBody(html)))
+        val malformed = returned("ok", "Bad\uFFFDencoding.")
+        assertEquals(ArticleRead.Unavailable, checkNotNull(plan(sample())).decoded(malformed))
     }
 
     @Test fun missingOrRestrictedPrimaryUsesFirstSuccessfulReportWithItsOwnCredits() = runBlocking {
@@ -182,9 +307,10 @@ class PublisherArticleTest {
     @Test fun restrictionsHonorAgentScopeWithoutLosingUniversalRules() {
         for (header in listOf("nosnippet", "NOARCHIVE", "notranslate", "onAir: notranslate", "none", "noindex, follow", "max-snippet:0",
             "*: noarchive", "onAir: nosnippet", "bingbot: index, onair: noai", "noarchive, bingbot: follow",
-            "bingbot: noarchive, *: max-snippet: 0", "all: noindex", "onair-reader: noarchive"))
+            "bingbot: noarchive, *: max-snippet: 0", "all: noindex", "onair-reader: noarchive", "onair/1.0: noarchive",
+            "bingbot/2: noindex, *: noarchive"))
             assertTrue(PublisherReader.restricted(header))
-        for (header in listOf("bingbot: noarchive", "bingbot: noarchive, noindex", "other: none",
+        for (header in listOf("bingbot: noarchive", "bingbot: noarchive, noindex", "bingbot/2: noarchive", "other: none",
             "all, follow", "max-snippet: 50", "index, bingbot: noarchive, onair: follow"))
             assertFalse(PublisherReader.restricted(header))
     }

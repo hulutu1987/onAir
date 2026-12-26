@@ -49,13 +49,24 @@ export function pageCitations(row,checks,now){
 // Rank first, then test the held slots, same-event routes and the highest
 // ranked illustrated reserves. Check only metadata from the screened inputs.
 // The cache is private, bounded, and tied to the exact URL, title and outlet.
-export async function planReading({stories,candidates,previous,check,now=Date.now(),holdMs}) {
+export async function planReading({stories,candidates,bulletins=[],previous,check,now=Date.now(),holdMs}) {
   const current=new Map(candidates.map(r=>[r.id,r]))
+  const seenURLs=new Set(candidates.map(c=>c.url))
   const held=previous?.rows??[]
   const due=!held.length||now-Date.parse(previous.since)>=holdMs
-  const pool=screenPublisherText(candidates.filter(c=>direct(c)&&c.date<=now&&now-c.date<1440*minute))
+  const pool=screenPublisherText(candidates.filter(c=>direct(c)&&c.date<=now&&now-c.date<1440*minute&&
+    !c.owner&&!c.userID&&(!c.review||primaryPage(c))))
+  // A publisher may rotate its RSS feed before the next coverage check. Reuse
+  // only the reviewed newsrooms from this edition's 24h wire, never a social
+  // post or a URL supplied by a reader. Even a rejected RSS edit supersedes
+  // any earlier bulletin. Only the four public reference fields can survive.
+  const archive=bulletins.filter(b=>b&&!b.voice&&!b.platform&&!b.owner&&!b.userID&&
+    !current.has(b.id)&&!seenURLs.has(b.url)&&primaryPage(b)&&
+    Date.parse(b.publishedAt)<=now&&now-Date.parse(b.publishedAt)<24*60*minute)
+  pool.push(...screenPublisherText(archive))
+  for(const b of bulletins)if(b?.url)seenURLs.add(b.url)
   const prior=previous?.checks??{}
-  const cache=new Map(),plans=new Map(),seenURLs=new Map(candidates.map(c=>[c.url,c]))
+  const cache=new Map(),plans=new Map()
   const stats={examined:0,passed:0,cached:0}
   function include(page){
     const k=key(page)
@@ -86,7 +97,9 @@ export async function planReading({stories,candidates,previous,check,now=Date.no
     for(const item of found) {
       if(alt.some(p=>p.source===item.source)||!validReadingSources({...row,readingSources:[item]},now))continue
       alt.push(item)
-      if(alt.length===2)break
+      // If the closest two publishers are restricted, another independently
+      // matched report can still work. Never publish more than two links.
+      if(alt.length===4)break
     }
     const p={main,licensed,alt}
     plans.set(id,p)
@@ -135,7 +148,7 @@ export async function planReading({stories,candidates,previous,check,now=Date.no
     const p=plan(row)
     return !p?[]:p.licensed?p.alt:[p.main,...p.alt]
   }
-  const active=held.flatMap(pages)
+  const active=[...held.map(plan).filter(p=>p&&!p.licensed).map(p=>p.main),...held.flatMap(r=>plan(r)?.alt??[])]
   // A quiet cycle may need some of the previous illustrated reports to
   // finish the new board. Always recheck their reading routes, even when
   // many new candidates would otherwise consume the entire probe budget.
@@ -151,18 +164,26 @@ export async function planReading({stories,candidates,previous,check,now=Date.no
     counts.set(s.source,count)
     return count<=3
   })
-  const alternates=stories.flatMap(s=>plan(s)?.alt??[])
+  // Give every event a first chance before testing the next publisher for
+  // the same story. A cached denial must not consume another slot.
+  const alternatives=stories.map(plan).filter(p=>p&&!p.licensed&&p.alt.length)
+  const alternates=[0,1,2,3].flatMap(i=>alternatives.map(p=>p.alt[i]).filter(Boolean))
   const fronts=priority.filter(lead).flatMap(pages)
   const chances=[...wave,...extras,...priority].flatMap(pages)
+  // Preserve the chart budget. During a hold, spend at most four additional
+  // three-page batches on untested alternate routes, never on filler traffic.
   const limit=rotation?48:warm?9:4
   const trending=trendCandidates(priority,now).slice(0,3).flatMap(pages)
   const order=rotation?[...fronts,...trending,...chances.slice(0,16),...alternates.slice(0,6),...chances,...alternates]:
     [...trending.slice(0,warm?4:2),...alternates,...fronts,...chances]
   await scan(order,Math.max(0,limit-stats.examined))
+  // An expiring board can consume a whole quiet cycle. Still use spare
+  // capacity for alternate reports, within the same hard 48-page ceiling.
+  if(!rotation)await scan(alternates,Math.min(12,Math.max(0,48-stats.examined)))
   function attach(row){
     delete row.readingSources
     const p=plans.get(digest(row))
-    const refs=p?.alt.filter(served)
+    const refs=p?.alt.filter(served).slice(0,2)
     if(refs?.length)row.readingSources=refs
   }
   for(const row of [...held,...stories])attach(row)

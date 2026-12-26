@@ -1,4 +1,5 @@
 import {DOMParser} from 'linkedom/worker'
+import {comparableHeadline} from '../feeds/parse.mjs'
 import {safePage} from '../feeds/reading.mjs'
 import {imagesRestrictedByHeaders} from '../feeds/publisher-images.mjs'
 import {articleFigureLinks,hasFigureLink,linksDenied} from '../feeds/figure-links.mjs'
@@ -38,6 +39,10 @@ function conflict(a,b) {
 }
 function matches(title,heading) {
   if(!heading||heading.length>512)return false
+  // Feed parsing simplifies Chinese titles. Compare both sides in the same
+  // script without modifying the original article or author credit.
+  title=comparableHeadline(title)
+  heading=comparableHeadline(heading)
   const a=comparable(title),b=comparable(heading)
   if(!a||!b||a!==b&&conflict(title,heading))return false
   if(a===b||Math.min(a.length,b.length)>=12&&(b.includes(a)||a.includes(b)))return true

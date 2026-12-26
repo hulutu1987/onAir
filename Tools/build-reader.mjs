@@ -17,6 +17,7 @@ if(!source.includes('function unsafeText(')||!source.includes('function portable
 new Function('return '+source)
 const map={}
 for(const {host,source} of sources) if(!(map[source]??=[]).includes(host))map[source].push(host)
+map.CGTN.push('news.cgtn.com')
 Object.assign(map,{Reuters:['reuters.com'],AP:['apnews.com'],'The Guardian':['theguardian.com']})
 for(const dir of ['Reader','Android/app/src/main/assets','iOS/Resources']) {
   for(const [name,value] of [['OnAirReader.js',source],['OnAirSources.json',JSON.stringify(map,null,2)+'\n']]){
