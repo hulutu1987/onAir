@@ -80,9 +80,18 @@ export function inspectDocument(document,getComputedStyle) {
     }
     const heading=text(one('h1'))
     const credit=s=>s.length<=140&&!/https?:|@|[<>]/i.test(s)?s:''
-    const meta=one('meta[name="author" i],meta[property="article:author" i]')
+    const meta=one('meta[name="author" i],meta[property="article:author" i],meta[property="article:author_name" i]')
     const authors='[itemprop="author"] [itemprop="name"],a[rel~="author"],[data-testid="byline-name"],.byline__name,.byline-name,.author-name,.tdb-author-name,article [class*="-TextContributorName"],.byline-content .contributors-list a,.m-from-author__name,.author-details .author-link'
     let byline=credit(clean(meta&&meta.content))
+    const espn=root.matches('.article-body')&&one('meta[property="og:site_name"][content="ESPN.com"]')
+    if(espn&&!byline){
+      // Use only the byline inside this story, never an adjacent article's
+      // author or the publication date embedded in the same element.
+      const names=Array.from(root.querySelectorAll('.article-meta .byline-authors .author'))
+        .filter(e=>!e.closest('[hidden],[aria-hidden="true"]')&&visible(e)&&e.firstChild?.nodeType===3)
+        .map(e=>credit(text(e.firstChild))).filter(Boolean)
+      byline=credit([...new Set(names)].join(', '))
+    }
     for(const author of document.querySelectorAll(authors)){
       if(byline)break
       if(!author.closest('aside,nav,footer,[hidden],[aria-hidden="true"]')&&visible(author))byline=credit(text(author))
@@ -189,6 +198,7 @@ export function inspectDocument(document,getComputedStyle) {
     const reporter=/[(（](?:总台)?记者[\p{Script=Han}·、 ]{2,48}[)）]$/u
     const complete=s=>{
       const prose=chinaNews?s.replace(reporter,'').trimEnd():
+        espn?s.replace(/\s+--\s*[A-Z][\p{L}’'-]*(?: [A-Z][\p{L}’'-]*){0,3}\.?$/u,''):
         citations.has(s)?s.replace(/\s+\([\p{L}\p{N} &,'’-]{2,75}\)$/u,''):s
       return /[。.!?！？]\s?[”"'’»」』）)\]]*(?:\s+(?:REUTERS|AFP|AP|BLOOMBERG|新华社)|\s*[(（]完[)）])?$/.test(prose)&&!cut.test(prose.slice(-100))
     }
@@ -201,6 +211,7 @@ export function inspectDocument(document,getComputedStyle) {
       root.matches('#article.article')&&/^记者[：:] *[\p{Script=Han}·、 ]{2,24}$/u.test(s)||
       abc&&/^(?:AP|Reuters|AFP)(?:\/(?:AP|Reuters|AFP)){0,2}$/i.test(s)||
       france&&/^\(FRANCE 24(?: with (?:AFP|Reuters|AP))?\)$/i.test(s)||
+      espn&&/^Next game: (?:at|vs\.?) [\p{L} .’'-]{2,65} \([^()]{1,40}\)$/u.test(s)||
       cgtn&&/^(?:Executive producer|Producer|Director|Videographer|Graphic designer): [\p{L} .,·'’-]{2,80}$/iu.test(s)||
       liberty&&/^☆[^☆]+☆$/.test(s))
     let end=paragraphs.length-1

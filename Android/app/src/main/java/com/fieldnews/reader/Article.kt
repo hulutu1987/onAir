@@ -166,11 +166,13 @@ private fun StoryPage(vm: NewsVM, story: JSONObject, back: () -> Unit, verify: (
     }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val marks = rememberStoryHighlights(vm, story)
     val people = listOfNotNull(author, contributor, forwarder).distinctBy { it.str("id") }.filter { it.str("id") != user }
     Column(Modifier.fillMaxSize().background(Color.White)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Ink) }
             Text("Story", fontWeight = FontWeight.Bold, color = Ink, fontSize = 18.sp, modifier = Modifier.weight(1f))
+            HighlightsButton(marks)
             if (report != null) IconButton(onClick = { download = true },
                 modifier = Modifier.testTag("article.download")) {
                 Icon(Icons.Outlined.Download, "Download story", tint = Ink)
@@ -216,7 +218,7 @@ private fun StoryPage(vm: NewsVM, story: JSONObject, back: () -> Unit, verify: (
                 .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            ArticleReading(vm, story, translate, { report = it }) { translate = it }
+            ArticleReading(vm, story, marks, translate, { report = it }) { translate = it }
             val signals = story.optJSONObject("ranking")
             if (signals != null && vm.top.any { it.str("id") == id }) {
                 RankReason(story, signals)
@@ -484,7 +486,7 @@ private fun OriginalJudgment(vm: NewsVM, story: JSONObject, dismiss: () -> Unit,
 private data class Excerpt(val credit: String, val text: String)
 
 @Composable
-private fun ArticleReading(vm: NewsVM, story: JSONObject, picker: Boolean,
+private fun ArticleReading(vm: NewsVM, story: JSONObject, marks: StoryHighlights, picker: Boolean,
                            export: (DownloadReport?) -> Unit, show: (Boolean) -> Unit) {
     val context = LocalContext.current
     val format = story.str("format")
@@ -543,6 +545,7 @@ private fun ArticleReading(vm: NewsVM, story: JSONObject, picker: Boolean,
     val result = reading.value
     val active = result.text.isNotEmpty() && !original
     fun translated(text: String): String = result.display(text, original)
+    fun languageFor(text: String) = if (active && !result.text[text].isNullOrBlank()) target else ""
 
     LaunchedEffect(reading) {
         if (!automatic && request == 0) return@LaunchedEffect
@@ -693,8 +696,11 @@ private fun ArticleReading(vm: NewsVM, story: JSONObject, picker: Boolean,
             Text("$credit  ↗", Modifier.clickable { openWeb(context, vm, photoUrl) }, color = Signal, fontSize = 13.sp)
         }
         StoryVideo(vm, story)
-        if (lead.isNotBlank()) SelectionContainer {
-            Text(translated(lead), color = Ink, fontWeight = FontWeight.Medium, fontSize = 19.sp, lineHeight = 28.sp)
+        if (lead.isNotBlank()) {
+            val summaryBy = contributor?.str("name")?.takeIf { it.isNotBlank() }
+            val credit = if (summaryBy == null) byline(story) else "Summary by $summaryBy · " + byline(story)
+            QuoteText(marks, "lead", credit, story.str("url"), translated(lead), languageFor(lead),
+                size = 19, leading = 28, medium = true)
         }
         if (publisher != null) {
             when (page) {
@@ -727,12 +733,12 @@ private fun ArticleReading(vm: NewsVM, story: JSONObject, picker: Boolean,
                             fontSize = 19.sp, lineHeight = 26.sp, modifier = Modifier.testTag("article.report.title"))
                     }
                 }
-                for ((index, paragraph) in article.paragraphs.withIndex()) {
-                    SelectionContainer {
-                        Text(translated(paragraph), color = Ink, fontSize = 18.sp, lineHeight = 29.sp,
-                            modifier = Modifier.testTag("article.paragraph.$index"))
-                    }
+                val paragraphs = remember(article.paragraphs, result.text, original) {
+                    article.paragraphs.joinToString("\n\n") { translated(it) }
                 }
+                val translatedBody = active && article.paragraphs.any { languageFor(it).isNotEmpty() }
+                QuoteText(marks, "body", article.credit(reporter.source), reporter.url.toString(),
+                    paragraphs, if (translatedBody) target else "")
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(article.credit(reporter.source), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         color = Ink, modifier = Modifier.testTag("article.report.credit"))
@@ -771,10 +777,14 @@ private fun ArticleReading(vm: NewsVM, story: JSONObject, picker: Boolean,
         if (excerpts.isNotEmpty()) {
             HorizontalDivider()
             Text("More coverage", color = Ink, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            for (part in excerpts) {
+            for ((index, part) in excerpts.withIndex()) {
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     if (part.credit.isNotBlank()) SmallNote(part.credit)
-                    SelectionContainer { Text(translated(part.text), color = Ink, lineHeight = 24.sp) }
+                    val source = part.credit.substringBefore(" · ")
+                    val origin = story.visibleSources().firstOrNull { it.str("source") == source }
+                    QuoteText(marks, "coverage.$index", part.credit.ifBlank { byline(story) },
+                        origin?.str("url").orEmpty(), translated(part.text), languageFor(part.text),
+                        size = 16, leading = 24)
                 }
             }
         }
@@ -783,11 +793,9 @@ private fun ArticleReading(vm: NewsVM, story: JSONObject, picker: Boolean,
     } else {
         StoryVideo(vm, story)
         if (format == "short") Box(Modifier.width(38.dp).height(3.dp).background(Signal)) else HorizontalDivider()
-        SelectionContainer {
-            Text(translated(body), color = Ink, fontSize = if (format == "short") 20.sp else 17.sp,
-                lineHeight = if (format == "long") 29.sp else 26.sp,
-                fontFamily = if (format == "long") FontFamily.Serif else FontFamily.Default)
-        }
+        QuoteText(marks, "creator", byline(story), story.str("url"), translated(body), languageFor(body),
+            size = if (format == "short") 20 else 17, leading = if (format == "long") 29 else 26,
+            serif = format == "long")
         for (photo in photos.drop(if (format == "medium" || immersive) 1 else 0)) ArticlePhoto(vm, photo)
     }
 }

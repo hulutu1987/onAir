@@ -4,7 +4,7 @@ import {articleID} from '../feeds/parse.mjs'
 import {picturedLeads,replaceLeads} from '../feeds/rank.mjs'
 import {deniesImages} from '../feeds/publisher-images.mjs'
 import {sample,screenPublisherText} from '../safety/portable.mjs'
-import {trendCandidates} from './coverage.mjs'
+import {retainedRoutes,trendCandidates} from './coverage.mjs'
 import {sameEventReports} from './event-match.mjs'
 
 export const holdMs=2*3600_000
@@ -15,7 +15,9 @@ const lead=row=>!!(row.englishRank || row.ranking?.home)
 // rest of the news, wire and publication clock are independent of this list.
 export function snapshot(feed) {
   const since=feed.editionStatus.homeSince
-  if(since)return {since,rows:feed.stories.filter(lead).map(row=>({
+  if(!since)return
+  const routes=retainedRoutes(feed.stories)
+  return {since,...(Object.keys(routes).length&&{routes}),rows:feed.stories.filter(lead).map(row=>({
     ...row,...(row.related&&{related:row.related.filter(ref=>!isVoice(ref))})
   })),...(feed.readingChecks&&{checks:feed.readingChecks})}
 }

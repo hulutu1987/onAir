@@ -216,6 +216,60 @@ extension ReaderChecks {
         print("Passed device-only paragraph isolation, restricted pages, malformed output and repeated summary checks.")
 
         let stamp = allowed.publishedAt
+        let guardianLink = "https://www.theguardian.com/football/2026/dec/23/league-report"
+        func alternative(_ publisher: String, _ article: String, age: TimeInterval = 0,
+                         primaryIsSport: Bool = true, hidden: Set<String> = []) throws -> ReportAddress? {
+            let time = NewsDate.full.string(from: NewsDate.date(stamp)!.addingTimeInterval(-age))
+            let reading = ["source":publisher, "title":"The same match", "url":article, "publishedAt":time]
+            let row = try media(["source":primaryIsSport ? "BBC Sport" : "NASA", "publishedAt":stamp,
+                                 "readingSources":[reading]], url:primaryIsSport ? uk : nasa)
+            return PublisherPage(row, sites: sites, hidden: hidden)?.alternatives.first
+        }
+        let espn = "https://www.espn.com/soccer/story/_/id/1234567/league-report"
+        let independent = "https://www.independent.co.uk/sport/football/league-report-b2345678.html"
+        for (publisher, article) in [("The Guardian", guardianLink), ("ESPN", espn), ("The Independent", independent)] {
+            let day = try alternative(publisher, article, age: 86400)
+            let stale = try alternative(publisher, article, age: 86401)
+            let other = try alternative(publisher, article, age: 43200, primaryIsSport: false)
+            let tooOld = try alternative(publisher, article, age: 43201, primaryIsSport: false)
+            precondition(day != nil && stale == nil && other != nil && tooOld == nil)
+            let primary = try media(["source":publisher], url:article)
+            precondition(PublisherPage(primary, sites: sites) == nil)
+            let different = URL(string: article.replacingOccurrences(of:"league", with:"match"))!
+            precondition(!day!.allowsDownload(different, redirectedFrom: day!.url))
+            for topic in ["betting", "bet", "bets", "sportsbook", "fantasy", "odds", "live-updates",
+                          "sponsored", "advertorial", "League"] {
+                let unsafe = article.replacingOccurrences(of: "league", with: topic)
+                let rejected = try alternative(publisher, unsafe)
+                precondition(rejected == nil)
+            }
+            for invalid in [article + "?id=1", article + "#section", article + "/",
+                            article.replacingOccurrences(of: "www.", with: "other.")] {
+                let rejected = try alternative(publisher, invalid)
+                precondition(rejected == nil)
+            }
+        }
+        let invalidESPN = try alternative("ESPN", espn.replacingOccurrences(of: "1234567", with: "123"))
+        let invalidIndependent = try alternative("The Independent", independent.replacingOccurrences(of: ".html", with: ""))
+        precondition(invalidESPN == nil && invalidIndependent == nil)
+        let unrelatedSport = try alternative("Sina News", "https://news.sina.com.cn/report", age: 43201)
+        let guardianReport = try alternative("The Guardian", guardianLink)!
+        let sportLink = guardianLink.replacingOccurrences(of: "/football/", with: "/sport/")
+        let otherSport = try alternative("The Guardian", sportLink)
+        let hiddenLink = "feed-" + LibraryDraft.digest(Data(guardianLink.utf8)).prefix(24)
+        let hiddenSport = try alternative("The Guardian", guardianLink, hidden: [String(hiddenLink)])
+        precondition(unrelatedSport == nil && otherSport != nil && hiddenSport == nil)
+        precondition(guardianReport.allowsDownload(guardianReport.url))
+        precondition(!guardianReport.allowsDownload(URL(string: sportLink)!, redirectedFrom: guardianReport.url))
+        for bad in [guardianLink + "#fragment", guardianLink + "?query=1", guardianLink + "/", guardianLink + ".html",
+                    guardianLink.replacingOccurrences(of:"www.", with:"media."),
+                    guardianLink.replacingOccurrences(of:"/football/", with:"/world/"),
+                    guardianLink.replacingOccurrences(of:"/dec/", with:"/zzz/"),
+                    guardianLink.replacingOccurrences(of:"/23/", with:"/32/")] {
+            let invalid = try alternative("The Guardian", bad)
+            precondition(invalid == nil && !guardianReport.allowsDownload(URL(string: bad)!))
+        }
+        print("Passed BBC Sport time windows, exact sports links, restricted topics and primary Bluesky rules.")
         let bbc = ["source":"BBC News", "title":"Another account of this event",
                    "url":"https://www.bbc.com/news/articles/same-event", "publishedAt":stamp]
         let sinaReport = ["source":"Sina News", "title":"媒体关于同一事件的另一篇报道",

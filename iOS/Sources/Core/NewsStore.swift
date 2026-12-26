@@ -213,6 +213,10 @@ final class NewsStore {
     @ObservationIgnored private var boundScope: String?
     private var saveKey: String { "bookmarks-" + server + (boundScope.map { "#" + $0 } ?? "") }
     private var libraryKey: String { LibraryDraft.digest(Data(saveKey.utf8)) }
+    var highlightAccount: String {
+        // The primary and each linked reader already have separate library folders.
+        api.community ? libraryKey : libraryKey + "#" + me.id
+    }
     // Only IDs are stored. A public fallback has no account context and must
     // not reintroduce a report that disappeared from this reader's edition.
     private var hiddenMediaKey: String { "hiddenMedia-" + libraryKey }
@@ -1035,6 +1039,7 @@ final class NewsStore {
     func deleteAccount() async throws {
         let _: NewsAPI.Receipt = try await api.call("account", "DELETE", [:])
         revision += 1
+        HighlightArchive.erase(account: highlightAccount)
         UserDefaults.standard.removeObject(forKey: saveKey)
         UserDefaults.standard.removeObject(forKey: hiddenMediaKey)
         try? FileManager.default.removeItem(at: cache)

@@ -6,7 +6,7 @@ struct ArticleLanguage<Content: View>: View {
     let original: ReadingText
     let automatic: Bool
     let otherLanguage: () -> Void
-    @ViewBuilder let content: ([String: String]) -> Content
+    @ViewBuilder let content: ([String: String], String) -> Content
 
     // The app UI has an explicit English locale. Read the device preference
     // directly instead of inheriting that locale from the view tree.
@@ -114,7 +114,7 @@ struct ArticleLanguage<Content: View>: View {
         } message: {
             Text("The simulator cannot run Apple’s translation models. On a supported device, download the languages when prompted.")
         }
-        content(showOriginal ? [:] : translations)
+        content(showOriginal ? [:] : translations, preferred)
     }
 
     private var actionName: String {

@@ -1,6 +1,7 @@
 import {articleID} from '../feeds/parse.mjs'
 import {publicationTime} from '../feeds/publication.mjs'
 import {keywords} from '../feeds/rank.mjs'
+import {readingArticle} from '../feeds/sources.mjs'
 import {sourceOf} from '../safety/portable.mjs'
 
 // Trend clusters are deliberately broad. For a photo, compare the two reports
@@ -53,20 +54,22 @@ function trusted(row) {
 
 function evidence(row) {
   const title=row?.title, date=publicationTime(row?.publishedAt)
-  if(typeof title!=='string' || title.length>180 || !(date>0) || feature.test(title))return
+  if(typeof title!=='string' || title.length>180 || !(date>0))return
+  const roundup=/\broundup\b/i.test(title)&&readingArticle(row.source,row.url)
+  if(feature.test(roundup?title.replace(/\broundup\b/gi,''):title))return
   const words=terms(title)
   const text=title.normalize('NFKC').toLowerCase().replace(/(?<=\d),(?=\d{3}\b)/g,'')
   const normal=text.replace(/[^\p{L}\p{N}]+/gu,' ').trim()
   const numbers=new Set(text.match(/\d+(?:\.\d+)?/g))
   const events=new Set([...words].filter(w=>verbs.has(w)))
-  return {row,title,date,words,normal,numbers,events}
+  return {row,title,date,words,normal,numbers,events,roundup}
 }
 
 const indexes=new WeakMap()
 function indexFor(rows) {
   const prior=indexes.get(rows)
   if(prior && rows.length===prior.snapshot.length && prior.snapshot.every((s,i)=>s.row===rows[i] &&
-      s.title===s.row?.title && s.summary===s.row?.summary && s.stamp===s.row?.publishedAt))return prior.index
+      s.url===s.row?.url && s.source===s.row?.source && s.title===s.row?.title && s.summary===s.row?.summary && s.stamp===s.row?.publishedAt))return prior.index
   // One screened candidate array per collection. Never keep another edition
   // alive or re-tokenise its hundreds of headlines for every missing slot.
   const index=new Map()
@@ -78,7 +81,7 @@ function indexFor(rows) {
       index.get(word).push(e)
     }
   }
-  const snapshot=rows.map(row=>({row,title:row?.title,summary:row?.summary,stamp:row?.publishedAt}))
+  const snapshot=rows.map(row=>({row,url:row?.url,source:row?.source,title:row?.title,summary:row?.summary,stamp:row?.publishedAt}))
   indexes.set(rows,{snapshot,index})
   return index
 }
@@ -125,18 +128,165 @@ function confidence(a,b) {
   return dice+.08*coverage+.025*Math.min(3,contextHits)
 }
 
+// Reading routes may use the *main* story's public lead to resolve a short
+// headline. Never use the donor's summary, an unexported ranking field or a
+// transitive link: replicas and account imports must reproduce this decision
+// from the four published reference fields. Cover selection remains separate.
+const readingTerms=text=>terms(text.normalize('NFKC')
+  .replace(/\b(?:south african|south africa)\b/gi,'southafrica')
+  .replace(/\b(?:play[- ]?offs?|postseason)\b/gi,'playoff')
+  .replace(/\b(?:splurge|spending spree)\b/gi,'spending')
+  .replace(/\b(?:dies|died|passes? away)\b/gi,'deceased')
+  .replace(/\b(?:injuries|injured|injury)\b/gi,'injury')
+  .replace(/\b(?:collides?|collided|colliding|collision)\b/gi,'collision')
+  .replace(/\b(?:hospitali[sz]ed|hospitali[sz]ation)\b/gi,'hospital')
+  .replace(/\b(?:evacuate|leave|avoid|stay away|move away|keep away)\b/gi,'evacuate')
+  .replace(/\b(?:protests?|protesters?|demonstrations?|rallies|rally)\b/gi,'demonstration')
+  .replace(/\b(?:shares?|unveils?|celebrates?|reveals?|introduces?)\b/gi,' '))
+const weakReading=new Set([...broad,...omit,...verbs,...('aged deaths deceased record holder old more from day coming week season second people says still american national current international latest former against unveils release released shows team series match games year '+
+  'market reality linked move president number major next game news similar video trailer official final government').split(' ')])
+function facts(e) {
+  if(e.facts)return e.facts
+  const tokens=readingTerms(e.title)
+  const names=new Set([...e.title.matchAll(/\b[A-Z][a-zA-Z]{2,}\b/g)].map(m=>m[0].toLowerCase())
+    .filter(w=>tokens.has(w)&&!weakReading.has(w)))
+  return e.facts={tokens,names}
+}
+const disputed=/\b(?:denies|denied|denial|never|refutes?|debunks?|false|fake|hoax|not|rumou?rs?|might|could|may|unlikely)\b|否认|否認|不实|不實|辟谣|闢謠/i
+const age=text=>text.match(/\b(?:aged?|dies? at|at the age of)\s+(\d{1,3})\b/i)?.[1]
+// Extended sports matches require a named, dated event. Multi-game reports
+// must name both teams and identify the same team as securing the playoff spot.
+const postseason=/\b([A-Z][A-Za-z]+)\s+(?:seal|secure|clinch|earn|book|claim|win|lock)\w*\s+(?:(?:a|their|the)\s+)?play[- ]?off\s+(?:spot|place|berth|ticket)s?\b/i
+const opposing=/\b(?:lost|loses?|defeated by|eliminated|miss(?:ed)?|fails?|failed|denied|exit|elimination)\b/i
+function fullNamePair(lead,title,names){
+  const words=t=>t.normalize('NFKC').match(/[\p{L}’'-]+/gu)??[]
+  const line=words(lead).map(w=>w.toLowerCase()).join(' ')
+  const parts=words(title)
+  for(let i=1;i<parts.length;i++){
+    const pair=parts.slice(i-1,i+1)
+    if(!pair.every(w=>/^\p{Lu}[\p{L}’'-]{1,}$/u.test(w)))continue
+    const lower=pair.map(w=>w.toLowerCase())
+    if(lower.some(w=>names.includes(w))&&(' '+line+' ').includes(' '+lower.join(' ')+' '))return lower
+  }
+}
+function sportResult(a,b,sharedNames){
+  if(a.row.source!=='BBC Sport'||!readingArticle(b.row.source,b.row.url))return false
+  const first=a.title.match(postseason)?.[1]?.toLowerCase()
+  const other=b.title.match(postseason)?.[1]?.toLowerCase()
+  if(!first||first!==other||!sharedNames.includes(first)||opposing.test(a.title+' '+b.title))return false
+  const lead=String(a.row.summary??'').slice(0,200)
+  const leadWords=terms(lead)
+  const rest=sharedNames.filter(w=>w!==first&&w.length>3&&leadWords.has(w))
+  if(!rest.length)return false
+  // Both headlines refer to the same match day and competition. Don't
+  // infer a multi-game recap from a single team's berth, score or odds.
+  const dates=/\b(?:Christmas|Thanksgiving|Boxing Day|New Year's Day)\b/i
+  const day=lead.match(dates)?.[0]?.toLowerCase()
+  const competition=/\b(?:AFC|NFC|NFL)\b/
+  return !!day&&b.title.toLowerCase().includes(day)&&competition.test(a.title+' '+lead)&&competition.test(b.title)
+}
+
+// Resolve a surname only when both sources identify the same injured
+// participant, team and role. A teammate quoted about an injury is not its
+// subject. No transfer from a medical update or a conflicting body part.
+function injuryReport(a,b,summary,names) {
+  const subject=/^(.+?)\s+(?:suffers?|suffered|sustains?|sustained|picks? up)\s+(?:[\w-]+\s+){0,3}injury\b/i
+  const x=a.title.match(subject)?.[1],y=b.title.match(subject)?.[1]
+  if(!x||!y||/\b(?:provides?|updates?|reports?|confirms?|recovers?|witnesses?|reveals?|says?|discusses?)\b/i.test(x+' '+y))return false
+  const name=fullNamePair(summary,y,names)
+  if(!name||!names.includes(name[1])||x.toLowerCase().split(/\s+/).at(-1)!==name[1])return false
+  const parts=/\b(?:ankle|knee|elbow|foot|hand|shoulder|head|wrist|back|neck|hip|groin|hamstring|leg)\b/gi
+  const body=t=>new Set(t.toLowerCase().match(parts)??[])
+  if(conflicts(body(a.title+' '+summary),body(b.title)))return false
+  const roles=/\b(?:captain|keeper|goalkeeper|striker|quarterback|defender|pitcher|spinner|forward|midfielder)\b/i
+  const role=roles.exec(x)?.[0]?.toLowerCase()
+  const team=names.some(w=>!name.includes(w)&&w!==role&&w.length>=4&&
+    x.toLowerCase().startsWith(w+' ')&&y.toLowerCase().startsWith(w+' '))
+  return team&&!!role&&role===roles.exec(y)?.[0]?.toLowerCase()
+}
+
+function readingConfidence(a,b){
+  const hours=Math.abs(a.date-b.date)/hour
+  const sport=a.row.source==='BBC Sport'&&readingArticle(b.row.source,b.row.url)
+  if(hours>(sport?24:12)||disputed.test(a.title)||disputed.test(b.title)||
+    /\b(?:live|preview|prediction|quiz|highlights|round-up)\b|\?/i.test(a.title+' '+b.title)||
+    conflicts(places(a),places(b))||
+    a.events.size&&b.events.size&&(a.events.size!==b.events.size||conflicts(a.events,b.events)))return 0
+  const x=facts(a),y=facts(b)
+  const overlap=shared(x.tokens,y.tokens),matched=new Set(overlap)
+  const all=(...words)=>words.every(w=>matched.has(w))
+  const names=shared(x.names,y.names)
+  if(!names.length)return 0
+  if(all('playoff')&&!conflicts(a.numbers,b.numbers)&&sportResult(a,b,names))return .82
+  if(b.roundup)return 0
+  // A race category can introduce another number. Compare ages explicitly.
+  // Require a full matching name in the original lead and an additional fact.
+  const summary=typeof a.row.summary==='string'?a.row.summary.slice(0,200):''
+  const lead=a.leadTerms??=readingTerms(summary)
+  if(x.tokens.has('deceased')||y.tokens.has('deceased')){
+    if(!all('deceased')||!age(a.title)||age(a.title)!==age(b.title)||disputed.test(a.row.summary??''))return 0
+    const identity=fullNamePair(summary,b.title,names)
+    if(!identity||!shared(lead,y.tokens).some(w=>!identity.includes(w)&&!weakReading.has(w)))return 0
+    return .83
+  }
+  if(conflicts(a.numbers,b.numbers)||swappedDetail(a.words,b.words))return 0
+  if(sport&&x.tokens.has('injury'))return hours<=3&&all('injury')&&injuryReport(a,b,summary,names) ? .84 : 0
+  // The same named entrant, named course and departure are required. A
+  // finish, postponement, rerouting or pre-race prediction is a different event.
+  const course=a.title.match(/\b\w+ to \w+ yacht race\b/i)?.[0]?.toLowerCase()
+  if(course&&/\bfirst out\b/i.test(a.title)){
+    const entrant=names.slice(0,2).join(' ')+' '
+    return names.length>=4&&a.title.toLowerCase().startsWith(entrant)&&b.title.toLowerCase().startsWith(entrant)&&
+      b.title.toLowerCase().includes(course)&&/\bleads?\b.+\bout\b/i.test(b.title)&&
+      !/\b(?:finish\w*|wins?|won|cancel\w*|delay\w*|rerout\w*|re-rout\w*)\b/i.test(b.title) ? .82 : 0
+  }
+  if(hours>8)return 0
+  // Both actors, their family relationship, competition and the historic
+  // head-to-head must all be present, even when a headline is a quote.
+  const league=/\b(?:NBA|NFL|MLB|NHL)\b/.exec(b.title)?.[0]
+  if(sport&&league&&names.length>=2&&/\bfather[- ](?:and )?son\b/i.test(a.title)&&
+     /\bfather[- ](?:and )?son\b/i.test(summary)&&/\b(?:against|face)\b/i.test(summary)&&
+     /\b(?:son|dad|father)\b/i.test(b.title)&&/\b(?:first|history|historic)\b/i.test(b.title)&&
+     /\b(?:first|history|historic)\b/i.test(a.title)&&
+     shared(lead,y.names).length>=2&&league===/\b(?:NBA|NFL|MLB|NHL)\b/.exec(summary)?.[0])return .79
+  if([...a.events,...b.events].some(v=>v!=='react'))return 0
+  const key=overlap.filter(w=>!weakReading.has(w))
+  const coverage=overlap.length/Math.min(x.tokens.size,y.tokens.size)
+  const dice=2*overlap.length/(x.tokens.size+y.tokens.size)
+  if(all('hospital','collision')&&fullNamePair(summary,b.title,names))return .81
+  if(overlap.length<5||key.length<3||coverage<.65||dice<.53)return 0
+  const repeated=overlap.length>=6&&coverage>=.75&&
+    shared(lead,y.tokens).filter(w=>!weakReading.has(w)).length>=2
+  if(names.length<2&&!repeated)return 0
+  // Require an action and named anchors or corroborating words in the lead.
+  // Similar topics alone do not establish a shared event.
+  if(all('evacuate','embassy','react')&&/\bwarn/i.test(a.title)&&/\bwarn/i.test(b.title)||
+    all('illustration','finale')||all('spending','owner','overseas')||
+    all('demonstration','react')&&/\bcalls?\b/i.test(a.title)&&/\bcalls?\b/i.test(b.title))return dice
+  return 0
+}
+
 // Return original, independently screened reports. Photo permissions, image
 // origin, content moderation and uniqueness still have to pass on the donor.
-export function sameEventReports(story,candidates) {
+export const sameEventReports=(story,candidates)=>findReports(story,candidates,false)
+export const readingReports=(story,candidates)=>findReports(story,candidates,true)
+function findReports(story,candidates,reading) {
   if(!trusted(story) || !Array.isArray(candidates) || !candidates.length)return []
   const target=evidence(story)
-  if(!target)return []
+  if(!target||target.roundup)return []
   const index=indexFor(candidates), nearby=new Set(), ranked=[]
   for(const word of target.words)for(const other of index.get(word)??[])nearby.add(other)
   for(const other of nearby) {
     const row=other.row
-    if(row.id===story.id || row.imageRestricted || row.source===story.source)continue
-    const score=confidence(target,other)
+    if(row.id===story.id||row.source===story.source)continue
+    const linkOnly=readingArticle(row.source,row.url)
+    if(!reading&&linkOnly)continue
+    // A link-only feed never supplies pictures, licensed bodies or a lead.
+    if(row.imageRestricted&&!linkOnly)continue
+    // High lexical overlap alone must not bypass participant and race checks.
+    const strict=reading&&((story.source==='BBC Sport'&&linkOnly&&/\binjury\b/i.test(target.title))||
+      /\bfirst out\b.*\byacht race\b/i.test(target.title))
+    const score=(!strict&&!other.roundup&&confidence(target,other))||(reading&&readingConfidence(target,other))
     if(score>0 && trusted(row) && publisher(row.source)!==publisher(story.source))
       ranked.push({row,score,distance:Math.abs(other.date-target.date)})
   }

@@ -4,6 +4,7 @@ import { decode } from 'he'
 import { deniesImages, imagesRestrictedByHeaders, publisherFeedImage, publisherPageImage, restrictedImages } from './publisher-images.mjs'
 import { Converter } from 'opencc-js'
 import { publicationTime } from './publication.mjs'
+import { readingArticle } from './sources.mjs'
 import { feedText } from './text.mjs'
 import {feedVideo} from './video.mjs'
 import { feedFigureLinks } from './figure-links.mjs'
@@ -124,10 +125,12 @@ export function parseFeed(text, publisher, now = Date.now()) {
     const title = clean(item.title)
     if (!url || !title || title.length < 5 || title.length > 180 || !Number.isFinite(date)) return []
     if (promotion(item,title,topic)) return []
+    if (scope==='reading' && (!readingArticle(source,url) ||
+      /\b(?:free bets?|best bets?|betting tips|sign[- ]up offer|promo code|odds|live updates)\b/i.test(title))) return []
     if (date > now || now - date > 7*86_400_000) return []
     if (/^(APOD:|【(?:世界进行时|子午播报)】)/.test(title)) return []
     const zh = /\p{Script=Han}/u.test(title)
-    const video=blocked?null:feedVideo(item,source)
+    const video=blocked||scope==='reading'?null:feedVideo(item,source)
     let intro = clean(item.description)
       .replace(/^(?:中新网[^。]{0,12}?\d{1,2}月\d{1,2}日电\s*(?:[（(][^）)]{1,35}[）)])?|IT之家 \d+ 月 \d+ 日消息，)\s*/, '')
       .replace(/^\s*(?:©|Foto:) [^\n]{0,90}?Agência Brasil\s*/i, '')
@@ -140,7 +143,14 @@ export function parseFeed(text, publisher, now = Date.now()) {
     const refine = (topic==='财经'||topic==='科技') && specialists.has(info.topic) ||
       (topic==='文化' || topic==='生活') && ['娱乐','动漫'].includes(info.topic) ||
       (topic==='游戏' || topic==='娱乐') && info.topic==='动漫'
-    const section = scope === 'topic' && !refine ? topic : info.topic
+    const section = scope === 'reading' || scope === 'topic' && !refine ? topic : info.topic
+    // A reading candidate can supply only a reference. Keep any publisher
+    // restrictions, even when a feed also contains video, photos or HTML.
+    if(scope==='reading')return [{
+      id:articleID(url),title,summary,topic:section,region:info.region,publishedAt:new Date(date).toISOString(),
+      source,url,body:'',related:[],scope,position,zh,date,language:publisher.language,
+      ...(blocked||restrictedImages(item)?{imageRestricted:true}:{})
+    }]
     // A separate licensed article can accompany the short, ranked preview.
     // An incomplete or malformed optional field must not lose the news item.
     let fullText

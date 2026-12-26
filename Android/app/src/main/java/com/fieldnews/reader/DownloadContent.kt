@@ -13,7 +13,7 @@ internal data class DownloadReport(
 )
 
 private val creatorPhoto = Regex("/media/[a-f0-9A-F]{8}-(?:[a-f0-9A-F]{4}-){3}[a-f0-9A-F]{12}")
-private fun publicCredit(raw: String): String? {
+internal fun publicCredit(raw: String): String? {
     val link = raw.toHttpUrlOrNull() ?: return null
     if (!link.isHttps || link.port != 443 || link.username.isNotEmpty() || link.password.isNotEmpty() ||
         '.' !in link.host || link.host.endsWith(".local") || link.host.all { it.isDigit() || it == '.' }) return null

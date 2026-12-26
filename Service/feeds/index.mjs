@@ -88,7 +88,8 @@ export async function collectNews({photos = true, screen = false, request = fetc
         })
         const items = retainPublicationTimes(fetched, publishedAtById)
         const now = Date.now()
-        batches[index] = items.filter(x => x.date <= now && now - x.date <= (x.platform ? 1 : 7)*86_400_000)
+        batches[index] = items.filter(x => x.date <= now && (x.scope==='reading' ?
+          now - x.date < 86_400_000 : now - x.date <= (x.platform ? 1 : 7)*86_400_000))
         onFeed(feed, batches[index].length)
         if (!batches[index].length) onError(feed, new Error('No valid recent items'))
       } catch (error) {
@@ -100,10 +101,11 @@ export async function collectNews({photos = true, screen = false, request = fetc
     social ? collectSocial({request, onError}) : [],
     ...Array.from({length: 8}, read)
   ])
-  const all = batches.flat().concat(retainPublicationTimes(posts, publishedAtById))
-  for(const item of all) onObserved(item.id,item.publishedAt)
+  const fetched = batches.flat().concat(retainPublicationTimes(posts, publishedAtById))
+  for(const item of fetched) onObserved(item.id,item.publishedAt)
+  const all = fetched.filter(item=>item.scope!=='reading')
   if (all.length < 10) throw new Error('Not enough recent stories. Preserve the last good edition.')
-  onCandidates?.(all)
+  onCandidates?.(all,fetched.filter(item=>item.scope==='reading'))
   const trends=await analyze?.(all)
   const ranked = rankNews(all, Date.now(), screen ? 180 : 160, trends)
   if (ranked.length < 10) throw new Error('Not enough distinct stories. Preserve the last good edition.')

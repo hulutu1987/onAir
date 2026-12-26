@@ -37,22 +37,22 @@ export async function collect({seen=new Map(),previousWire=[],previousHome,photo
   }
   return withReviewed(photos.ids,async()=>{
     const lastAttemptAt=new Date().toISOString()
-    let feedCount=0, candidates=[], analysis, bulletins
+    let feedCount=0, candidates=[], readingOnly=[], analysis, bulletins
     const stories=await collectNews({screen:true,request:checkedRequest,social:true,publishedAtById:seen,
       async analyze(rows) {
         bulletins=await screenWire(rows,previousWire)
         analysis=await trendScores(rows,env,Date.now(),15000,previousHome?.checks,bulletins)
         return analysis.scores
       },
-      onFeed:(_,count)=>{if(count) feedCount++},
-      onCandidates:rows=>{candidates=rows},
+      onFeed:(feed,count)=>{if(count&&feed.scope!=='reading')feedCount++},
+      onCandidates:(rows,extra=[])=>{candidates=rows;readingOnly=extra},
       onObserved(id,time) {
         const earlier=seen.get(id)
         if(!earlier || Date.parse(time)<Date.parse(earlier)) seen.set(id,time)
       }})
     const now=Date.now()
     if(!check)throw Error('Missing publisher page checker')
-    const reading=await planReading({stories,candidates,bulletins,previous:previousHome,check,holdMs,now})
+    const reading=await planReading({stories,candidates:candidates.concat(readingOnly),bulletins,previous:previousHome,check,holdMs,now})
     const {items,since}=await prepareHome({stories,candidates,photos,env,previous:previousHome,now,reading})
       .catch(async error=>{
         await onReadingFailure?.(reading.checks)

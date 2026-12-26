@@ -30,6 +30,7 @@ struct ReportAddress: Hashable, Sendable {
     let source, title, publishedAt: String
     let url: URL
     let domains: [String]
+    var exactURLOnly = false
 
     /// BBC Sport sometimes serves the same report on its international site.
     /// Build a single, exact counterpart without changing the displayed link.
@@ -46,6 +47,7 @@ struct ReportAddress: Hashable, Sendable {
     }
 
     func allowsDownload(_ destination: URL, redirectedFrom previous: URL? = nil) -> Bool {
+        if exactURLOnly && destination.absoluteString != url.absoluteString { return false }
         if PublisherPage.allows(destination, domains: domains) { return true }
         return (previous == nil || previous?.absoluteString == url.absoluteString)
             && destination.absoluteString == internationalSportURL?.absoluteString
@@ -218,6 +220,23 @@ struct PublisherPage: Hashable, Sendable {
         return URL(string: article, encodingInvalidCharacters: false)
     }
 
+    /// Keep these direct sports links in lockstep with readingArticle in
+    /// Service/feeds/sources.mjs. They are never general-purpose feed sources.
+    private static let sportsReports: Set<String> = ["The Independent", "ESPN", "The Guardian"]
+    private static func sportsArticle(_ address: String, from source: String) -> Bool {
+        guard address.range(of: #"(?i)\b(?:betting|bets?|sportsbook|fantasy|odds|live-updates|sponsored|advertorial)\b"#,
+                            options: .regularExpression) == nil else { return false }
+        switch source {
+        case "The Independent":
+            return address.wholeMatch(of: #/https:\/\/www\.independent\.co\.uk\/sport\/(?:[a-z0-9-]+\/)*[a-z0-9-]+-b[0-9]{6,10}\.html/#) != nil
+        case "ESPN":
+            return address.wholeMatch(of: #/https:\/\/www\.espn\.com\/[a-z-]+\/story\/_\/id\/[0-9]{6,12}\/[a-z0-9-]+/#) != nil
+        case "The Guardian":
+            return address.wholeMatch(of: #/https:\/\/www\.theguardian\.com\/(?:sport|football)\/20[0-9]{2}\/(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\/(?:0[1-9]|[12][0-9]|3[01])\/[a-z0-9-]+/#) != nil
+        default: return false
+        }
+    }
+
     private static func alternatives(for story: Story, sites: [String: [String]], hidden: Set<String>) -> [ReportAddress] {
         guard let reports = story.readingSources?.reports, let origin = NewsDate.date(story.publishedAt)
         else { return [] }
@@ -226,19 +245,22 @@ struct PublisherPage: Hashable, Sendable {
         }
         var used = Set([publisher(story.source)])
         return reports.compactMap { report in
-            guard let domains = sites[report.source], newsrooms[report.source] == nil,
+            let sportsReport = sportsReports.contains(report.source)
+            let extended = story.source == "BBC Sport" && sportsReport
+            guard let domains = sites[report.source], newsrooms[report.source] == nil || sportsReport,
                   let published = NewsDate.date(report.publishedAt), published <= Date(),
-                  abs(published.timeIntervalSince(origin)) <= 12 * 3600,
+                  abs(published.timeIntervalSince(origin)) <= (extended ? 24 : 12) * 3600,
                   report.title.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count >= 5,
                   report.title.utf16.count <= 180, report.title.rangeOfCharacter(from: .controlCharacters) == nil,
                   !report.title.contains("<"), !report.title.contains(">"),
                   report.url.utf8.count <= 2500,
+                  !sportsReport || sportsArticle(report.url, from: report.source),
                   let url = publisherURL(report.url, source: report.source, hidden: hidden), allows(url, domains: domains),
                   url.path(percentEncoded: true).count >= 3, url.fragment == nil,
                   domains.contains(where: { url.host == $0 || url.host == "www." + $0 }),
                   used.insert(publisher(report.source)).inserted else { return nil }
             return ReportAddress(source: report.source, title: report.title, publishedAt: report.publishedAt,
-                                 url: url, domains: domains)
+                                 url: url, domains: domains, exactURLOnly: sportsReport)
         }
     }
 
@@ -308,7 +330,7 @@ struct PublisherPage: Hashable, Sendable {
                   let verified = URL(string: reference.url) else { return nil }
             article = verified
         } else {
-            guard Self.newsrooms[story.source] == nil,
+            guard Self.newsrooms[story.source] == nil, !Self.sportsReports.contains(story.source),
                   story.platform == nil || (story.platform == "Sina" && story.source == "Sina News")
             else { return nil }
             guard let resolved = Self.publisherURL(origin.absoluteString, source: story.source, hidden: hidden)

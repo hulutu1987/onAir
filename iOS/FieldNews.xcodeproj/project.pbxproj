@@ -32,11 +32,13 @@
 		6311923BE29D30AFC0B6FFC7 /* LinkedDevices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 570F1DBE0F409961A870BB68 /* LinkedDevices.swift */; };
 		6DCF1A9AF95203D5395A7A89 /* NewsTerminology.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0C5A7B0FE32546C5830816C /* NewsTerminology.swift */; };
 		6EC37F031DAD0E68D6DAFE8D /* NewsLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4DFE1F573D66C9D13888F73 /* NewsLinks.swift */; };
+		714C1EAD90F8E350AE2E00E1 /* HighlightedText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 521A1275C9FBAB441B37D415 /* HighlightedText.swift */; };
 		734D30C3C4B90D327CCCDF83 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86EC54854FDCD7006B56674A /* ComposerView.swift */; };
 		74B5B8F8D27BE28B53E97157 /* NewsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F19F55C9AFDFDAB8B72E6667 /* NewsStore.swift */; };
 		8023D1BDA10D4AA6E22F5D37 /* StoryRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9AD4766B366F23EDD1C10E8 /* StoryRenderer.swift */; };
 		819AF4886FC957DA9896063F /* NewsAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2937889AD0607C558F52C8F6 /* NewsAPI.swift */; };
 		8C8E54499606C79D3A5A517E /* ExportText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 634BBA193FB007E691831A8A /* ExportText.swift */; };
+		8DFDE391902FCE1312502CB7 /* ReadingHighlights.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97687E1F56946CE7F4E68A53 /* ReadingHighlights.swift */; };
 		92265C24BFA6E94B1A47FF03 /* YouTubePlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44D651AC29E9801ECFB48698 /* YouTubePlayback.swift */; };
 		929B07897E593654E53852D4 /* PublisherReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7EFE087BC7EE81066DEC66F /* PublisherReader.swift */; };
 		95732062CE8BFD2625077631 /* SupervisorPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D60F44B867969D15B2E37CB /* SupervisorPage.swift */; };
@@ -88,6 +90,7 @@
 		44D651AC29E9801ECFB48698 /* YouTubePlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubePlayback.swift; sourceTree = "<group>"; };
 		48D468B5E3E347A2386BDCC3 /* ArticleReading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleReading.swift; sourceTree = "<group>"; };
 		4CDED248F6C2377F3C43732F /* FieldNewsUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FieldNewsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		521A1275C9FBAB441B37D415 /* HighlightedText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightedText.swift; sourceTree = "<group>"; };
 		570F1DBE0F409961A870BB68 /* LinkedDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedDevices.swift; sourceTree = "<group>"; };
 		60807492DDF5E61E3911D9D6 /* WritingTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WritingTools.swift; sourceTree = "<group>"; };
 		634BBA193FB007E691831A8A /* ExportText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportText.swift; sourceTree = "<group>"; };
@@ -101,6 +104,7 @@
 		8F47DED01AF3EB1EFD6F6817 /* Interests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Interests.swift; sourceTree = "<group>"; };
 		91F2792D846FAE882C4576D4 /* WirePush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WirePush.swift; sourceTree = "<group>"; };
 		9431D65E35AF220104792623 /* LibrarySync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySync.swift; sourceTree = "<group>"; };
+		97687E1F56946CE7F4E68A53 /* ReadingHighlights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingHighlights.swift; sourceTree = "<group>"; };
 		9967AA88A67CB09AD7BB9683 /* VoiceComment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceComment.swift; sourceTree = "<group>"; };
 		9CC183844C411E75406E5EFE /* PhotoProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoProcessor.swift; sourceTree = "<group>"; };
 		A4DFE1F573D66C9D13888F73 /* NewsLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewsLinks.swift; sourceTree = "<group>"; };
@@ -149,6 +153,7 @@
 				F19F55C9AFDFDAB8B72E6667 /* NewsStore.swift */,
 				E0C5A7B0FE32546C5830816C /* NewsTerminology.swift */,
 				CF2BEB99D5267936509940C9 /* PublicationPolicy.swift */,
+				97687E1F56946CE7F4E68A53 /* ReadingHighlights.swift */,
 				A9CC21EA2938EBE93D3B589C /* ReadingLanguage.swift */,
 				91F2792D846FAE882C4576D4 /* WirePush.swift */,
 			);
@@ -244,6 +249,7 @@
 				FCEB9CBF0A362E5C429726FD /* ArticleTranslation.swift */,
 				AF26999501652DBBD9498A9B /* Discussion.swift */,
 				8D5CE52A0D5EB1AB6D8DD114 /* Edition.swift */,
+				521A1275C9FBAB441B37D415 /* HighlightedText.swift */,
 				384F1E62C475C84822895196 /* HomeInspection.swift */,
 				8F47DED01AF3EB1EFD6F6817 /* Interests.swift */,
 				F0226181E6B6F70A25FEE8C6 /* LiveWire.swift */,
@@ -380,6 +386,7 @@
 				F5313916796C26BB35F16231 /* EditorialCheck.swift in Sources */,
 				8C8E54499606C79D3A5A517E /* ExportText.swift in Sources */,
 				DD5AC62B9046C4576D93952B /* FieldNewsApp.swift in Sources */,
+				714C1EAD90F8E350AE2E00E1 /* HighlightedText.swift in Sources */,
 				044C2C9A0B60A6EA1BCC62E0 /* HomeInspection.swift in Sources */,
 				B159FFCB15E7E08CBBBBBA81 /* InlineVideo.swift in Sources */,
 				9AF52D352475D1ED9BF5850E /* Interests.swift in Sources */,
@@ -400,6 +407,7 @@
 				BB6E79982E24D265C0FE29B6 /* PublicationConsentView.swift in Sources */,
 				C3260753706F9281089E6870 /* PublicationPolicy.swift in Sources */,
 				929B07897E593654E53852D4 /* PublisherReader.swift in Sources */,
+				8DFDE391902FCE1312502CB7 /* ReadingHighlights.swift in Sources */,
 				460D3796C113B70091A75E90 /* ReadingLanguage.swift in Sources */,
 				5E99EFD284627CFB016644D3 /* ReviewPanel.swift in Sources */,
 				B9B303E64AF5A67458A2B024 /* SharePost.swift in Sources */,

@@ -1,8 +1,8 @@
 import {articleID} from './parse.mjs'
 import {publicationTime} from './publication.mjs'
-import {sources} from './sources.mjs'
+import {sources,readingArticle} from './sources.mjs'
 import {sourceOf,portableRisk,unsafeText,screenPublisherText} from '../safety/portable.mjs'
-import {sameEventReports} from '../edge/event-match.mjs'
+import {readingReports} from '../edge/event-match.mjs'
 
 // Only canonical newsroom pages. Never follow a feed-provided redirect,
 // a reader submission, or an unrelated "related stories" link.
@@ -41,7 +41,7 @@ export function safePage({source,url,title}={}) {
 }
 
 export function primaryPage(row){
-  if(!row||row.review?.safety!=='passed'||row.review.sourceStatus!=='matched'||row.review.status==='flagged'||
+  if(!row||readingArticle(row.source,row.url)||row.review?.safety!=='passed'||row.review.sourceStatus!=='matched'||row.review.status==='flagged'||
     row.kind||row.submittedBy||row.author||row.original||row.forwardedBy||row.originalID||row.linkShared||
     row.correction?.verdict==='no'||row.oversight?.correction?.verdict==='no'||
     typeof row.url!=='string'||row.id!==articleID(row.url)||sourceOf(row)!=='matched')return
@@ -70,7 +70,7 @@ export function validReadingSources(row,now) {
         distinct.has(ref.source)||unsafeText(ref.title)||portableRisk([row.title,ref.title]))return false
     const candidate={...reference(ref),id:articleID(ref.url),review:verified,
       ...(ref.source==='Sina News'&&{platform:'Sina'})}
-    if(!sameEventReports(row,[candidate]).length)return false
+    if(!readingReports(row,[candidate]).length)return false
     distinct.add(ref.source)
   }
   return true
@@ -88,7 +88,7 @@ export function localReadingSources(stories,candidates,now) {
   return stories.map(({readingSources,...story})=>{
     if(!primaryPage(story)||story.owner||story.userID)return story
     const refs=[]
-    for(const item of sameEventReports(story,pool)){
+    for(const item of readingReports(story,pool)){
       const ref=reference(item)
       if(!validReadingSources({...story,readingSources:[ref]},now))continue
       // BBC News and BBC Sport share an outlet, as in the mobile readers.

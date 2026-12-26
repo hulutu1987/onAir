@@ -53,7 +53,14 @@ try {
     '<div class="cmsImage"><p>Photo caption</p></div><div class="text en">'+s+'</div></div>'
   const bbc=s=>'<article class="s-ArticleWrapper"><p>'+one+'</p><p>'+two+'</p><p>'+s+
     ' (<a href="/source">Local News<span class="visually-hidden">, external</span></a>)</p></article>'
+  const nextGame='Next game: vs. City United (Jan. 4, 8:15 p.m. ET)'
+  const espn=s=>'<meta property="og:site_name" content="ESPN.com"><aside><div class="author">Wrong</div></aside>'+
+    '<article><div class="article-body"><div class="article-meta"><div class="byline-authors">'+
+    '<div class="author">Alex Cole<span>8:30 AM</span></div><div class="author">Jay Smith</div></div></div>'+
+    '<p>'+one+'</p><p>'+two+'</p><p>'+s+'</p><p>'+nextGame+'</p></div></article>'
   const stories=[
+    [espn(three+' -- Jay Smith'),[one,two,three+' -- Jay Smith',nextGame],'Alex Cole, Jay Smith'],
+    ['<meta property="article:author_name" content="Jay Smith">'+wrap(main),[one,two,three],'Jay Smith'],
     [abc(main+'<p>AP/Reuters</p>'),[one,two,three,'AP/Reuters'],''],
     [newsBody(zh+'<p>监制丨张三</p><p>审稿丨白明</p><p>记者丨李四</p>'),[quote,cn2,'监制丨张三','审稿丨白明','记者丨李四'],''],
     ['<div id="article" class="article">'+zh+'<p>记者：李四</p></div>',[quote,cn2,'记者：李四'],''],
@@ -94,6 +101,9 @@ try {
   ]
   for(const [html,paragraphs,byline] of stories)assert.deepEqual(await read(html),{status:'ok',paragraphs,byline})
   const checks=[
+    [espn('A preview only… -- Jay Smith'),'unavailable'],
+    [espn('Incomplete text -- Jay Smith'),'unavailable'],
+    [wrap(main+'<p>'+nextGame+'</p>'),'unavailable'],
     [abc(main+'<p>This story is incomplete</p><p>Reuters</p>'),'unavailable'],
     [newsBody(zh+'<p>报道未完</p><p>审稿丨白明</p>'),'unavailable'],
     ['<div id="article" class="article">'+zh+'<p>未完待续。</p><p>记者：李四</p></div>','unavailable'],

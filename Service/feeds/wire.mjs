@@ -13,7 +13,7 @@ const day=86_400_000
 const budget=1_300_000
 const cost=row=>Buffer.byteLength(JSON.stringify(JSON.stringify(row)))+1
 const newest=(a,b)=>publicationTime(b.publishedAt)-publicationTime(a.publishedAt)||a.id.localeCompare(b.id)
-const publishers=sources.filter(p=>p.language==='en' && !p.platform)
+const publishers=sources.filter(p=>p.scope!=='reading'&&p.language==='en' && !p.platform)
 const headline=text=>text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
 const multimedia=/^(?:watch|listen|video|podcast|in pictures|photos|highlights)\s*[:|–-]|\b(?:in pictures|photo gallery|podcast)\b/i
 export const inWindow=(stamp,now)=>{

@@ -103,6 +103,7 @@ struct ReaderChecks {
         print("Passed cloud snapshot, explicit clear, draft metadata, UTF-16 bounds and photo digest checks.")
         try await checkRouting()
         try await checkPublisherReading()
+        try checkHighlights()
         try checkPersonalization()
         try checkNotifications()
         try checkLiveEdition()

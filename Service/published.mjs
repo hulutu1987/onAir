@@ -1,3 +1,4 @@
+import {readingArticle} from './feeds/sources.mjs'
 import {validVideo} from './feeds/video.mjs'
 import {attributedCover} from './feeds/covers.mjs'
 import {articleID} from './feeds/parse.mjs'
@@ -23,7 +24,7 @@ export function validPublishedEdition(feed) {
   for(const row of stories) {
     if(row?.review?.safety!=='passed' || row.review.sourceStatus!=='matched' ||
         row.kind || row.author || row.forwardedBy || row.submittedBy || row.linkShared || row.originalID ||
-        row.original || (row.imagePublisher && !attributedCover(row)) || typeof row.url!=='string' || row.id!==articleID(row.url) || ids.has(row.id) ||
+        row.original || readingArticle(row.source,row.url) || (row.imagePublisher && !attributedCover(row)) || typeof row.url!=='string' || row.id!==articleID(row.url) || ids.has(row.id) ||
         !(publicationTime(row.publishedAt)<=time) || sourceOf(row)!=='matched' ||
         !Array.isArray(row.related))return false
     let personal=false

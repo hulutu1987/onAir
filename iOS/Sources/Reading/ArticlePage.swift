@@ -14,6 +14,18 @@ struct OriginalReader: UIViewControllerRepresentable {
 
 struct ArticlePage: View {
     @Environment(NewsStore.self) private var store
+    let id: String
+
+    var body: some View {
+        let archive = HighlightArchive(account: store.highlightAccount, story: id)
+        ArticleDetail(archive: archive, id: id).id(archive)
+    }
+}
+
+private struct ArticleDetail: View {
+    let archive: HighlightArchive
+    @State private var highlights = StoryHighlights()
+    @Environment(NewsStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let id: String
     @State private var webpage: WebPage?
@@ -209,7 +221,9 @@ struct ArticlePage: View {
                         moderate("users/\(person.id)/block", "POST", item)
                     }
                 }
-                .onAppear { keep = item }
+                .modifier(HighlightTools(highlights: highlights, permalink: store.permalink(item),
+                                         canShare: showShareTools && DistributionPolicy.canExport(item)))
+                .onAppear { keep = item; highlights.load(archive) }
             } else {
                 ContentUnavailableView("Story unavailable", systemImage: "newspaper")
             }
@@ -231,7 +245,7 @@ struct ArticlePage: View {
             await store.loadArchived(id)
         }
         .onChange(of: store.readingLink) {
-            if store.readingLink != nil { sharing = false; webpage = nil }
+            if store.readingLink != nil { sharing = false; webpage = nil; highlights.panel = nil }
         }
         .navigationTitle("Story").navigationBarTitleDisplayMode(.inline)
         .sheet(item: $webpage) { web in OriginalReader(url: web.id).ignoresSafeArea() }
@@ -273,8 +287,8 @@ struct ArticlePage: View {
         let detail: ArticleBody? = if case .ready(let value) = result { value } else { nil }
         let words = ReadingText(item, article: detail)
         return VStack(alignment: .leading, spacing: 18) {
-            ArticleLanguage(original: words, automatic: autoTranslate, otherLanguage: { translate = true }) { translation in
-                article(item, words: words, translation: translation, page: page, result: result)
+            ArticleLanguage(original: words, automatic: autoTranslate, otherLanguage: { translate = true }) { translation, language in
+                article(item, words: words, translation: translation, language: language, page: page, result: result)
             }.id(item.id)
         }
         .task(id: ReadingRequest(page: page, attempt: retry)) {
@@ -297,7 +311,8 @@ struct ArticlePage: View {
         return nil
     }
 
-    @ViewBuilder private func publisherText(_ page: PublisherPage, result: ArticleRead?, translation: [String: String]) -> some View {
+    @ViewBuilder private func publisherText(_ page: PublisherPage, result: ArticleRead?,
+                                            translation: [String: String], language: String) -> some View {
         switch result {
         case .ready(let article):
             if let report = article.alternate {
@@ -310,17 +325,16 @@ struct ArticlePage: View {
                     }
                 }.accessibilityIdentifier("article.alternate")
             }
-            ForEach(Array(article.paragraphs.enumerated()), id: \.offset) { index, paragraph in
-                Text(verbatim: translation[paragraph] ?? paragraph)
-                    .font(.system(.body, design: .serif)).foregroundStyle(Color.ink)
-                    .lineSpacing(7).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                    .accessibilityIdentifier("article.paragraph.\(index)")
-                    #if DEBUG && NEWSMAN_DEVICE && os(iOS) && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
-                        .onAppear {
-                            if index == 0 { inspect(page, .ready(article), paragraphAppeared: true) }
-                        }
-                    #endif
-            }
+            let origin = article.alternate ?? page.primary
+            let credit = article.byline.isEmpty || article.byline == origin.source
+                ? origin.source : origin.source + " · " + article.byline
+            HighlightedText(passage: ReadingPassage(article.paragraphs, section: "report", credit: credit,
+                                                     source: origin.url, translations: translation, language: language),
+                            style: .report)
+                .accessibilityIdentifier("article.paragraph.0")
+                #if DEBUG && NEWSMAN_DEVICE && os(iOS) && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
+                    .onAppear { inspect(page, .ready(article), paragraphAppeared: true) }
+                #endif
             VStack(alignment: .leading, spacing: 7) {
                 Divider()
                 let report = article.alternate ?? page.primary
@@ -382,7 +396,7 @@ struct ArticlePage: View {
     }
 
     @ViewBuilder private func article(_ item: Story, words: ReadingText, translation: [String: String],
-                                      page: PublisherPage?, result: ArticleRead?) -> some View {
+                                      language: String, page: PublisherPage?, result: ArticleRead?) -> some View {
         let headline = translation[words.headline] ?? words.headline
         let format = item.format
         if format == .long, let path = item.imageURL, let url = URL(string: path, relativeTo: store.api.base) {
@@ -443,10 +457,13 @@ struct ArticlePage: View {
         }
         if format == nil {
             if !words.lead.isEmpty {
-                Text(translation[words.lead] ?? words.lead).font(.system(size: 19, weight: .medium)).lineSpacing(8)
-                    .textSelection(.enabled)
+                let credit = item.submittedBy.map { "Summary by " + $0.name + " · " + item.byline } ?? item.byline
+                HighlightedText(passage: ReadingPassage([words.lead], section: "lead", credit: credit,
+                                                         source: page?.url ?? item.originalLink, translations: translation,
+                                                         language: language), style: .lead)
+                    .accessibilityIdentifier("article.lead")
             }
-            if let page { publisherText(page, result: result, translation: translation) }
+            if let page { publisherText(page, result: result, translation: translation, language: language) }
             if let url = words.alternate?.url ?? page?.url ?? item.originalLink {
                 Button {
                     webpage = WebPage(id: url)
@@ -475,13 +492,19 @@ struct ArticlePage: View {
             if !words.coverage.isEmpty {
                 Divider()
                 Text("More coverage").font(.title3.bold())
-                ForEach(Array(words.coverage.enumerated()), id: \.offset) { _, excerpt in
+                ForEach(Array(words.coverage.enumerated()), id: \.offset) { index, excerpt in
                     VStack(alignment: .leading, spacing: 7) {
                         if let credit = excerpt.credit {
                             Text(credit).font(.caption.bold()).foregroundStyle(Color.mutedInk)
                         }
-                        Text(translation[excerpt.text] ?? excerpt.text).font(.body).lineSpacing(6).textSelection(
-                            .enabled)
+                        let source = item.visibleSources.first {
+                            excerpt.credit == $0.source || excerpt.credit?.hasPrefix($0.source + " · ") == true
+                        }
+                        HighlightedText(passage: ReadingPassage([excerpt.text], section: "coverage-\(index)",
+                                                                credit: excerpt.credit ?? item.byline,
+                                                                source: source.flatMap { NewsAPI.link($0.url) },
+                                                                translations: translation, language: language),
+                                        style: .coverage)
                     }
                 }
             }
@@ -489,10 +512,10 @@ struct ArticlePage: View {
                 .font(.caption).foregroundStyle(Color.mutedInk)
         } else {
             if format == .short { Rectangle().fill(Color.signal).frame(width: 38, height: 3) } else { Divider() }
-            Text(translation[words.body] ?? words.body).font(
-                .system(format == .short ? .title3 : .body, design: format == .long ? .serif : .default)
-            )
-            .lineSpacing(format == .long ? 10 : 7).textSelection(.enabled)
+            HighlightedText(passage: ReadingPassage([words.body], section: "creator", credit: item.byline,
+                                                     source: item.originalLink, translations: translation, language: language),
+                            style: format == .short ? .short : format == .long ? .long : .medium)
+                .accessibilityIdentifier("article.creatorText")
             ForEach((item.pictures ?? []).dropFirst(format == .short ? 0 : 1), id: \.url) { pic in photo(pic) }
         }
     }

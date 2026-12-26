@@ -68,6 +68,56 @@ class PublisherArticleTest {
         .put("url", "https://www.channelnewsasia.com/world/abc")
     private fun withReports(vararg refs: JSONObject) = sample().put("readingSources", JSONArray(refs.toList()))
 
+    @Test fun approvedSportsFeedsAreExactAlternatesWithABoundedWindow() {
+        val bbc = "https://www.bbc.co.uk/sport/football/articles/sample"
+        val examples = mapOf(
+            "The Guardian" to "https://www.theguardian.com/football/2026/dec/21/match-report",
+            "ESPN" to "https://www.espn.com/nfl/story/_/id/1234567/playoffs",
+            "The Independent" to "https://www.independent.co.uk/sport/football/results-b1234567.html"
+        )
+        for ((publisher, url) in examples) {
+            val extra = alternate().put("source", publisher).put("url", url)
+                .put("publishedAt", "2026-12-21T00:01:00Z")
+            val row = sample(bbc, "BBC Sport").put("readingSources", JSONArray().put(extra))
+            val accepted = checkNotNull(plan(row)).alternatives.single()
+            assertEquals(url, accepted.url.toString())
+            assertTrue(accepted.requireFull)
+            assertEquals(url, accepted.approved(url)?.toString())
+            assertNull(accepted.approved(url + "?next=item"))
+            assertNull(accepted.approved(url + "-other"))
+            assertNull(plan(sample(url, publisher)))
+            assertTrue(checkNotNull(plan(withReports(extra))).alternatives.isEmpty())
+            extra.put("publishedAt", "2026-12-21T00:00:59Z")
+            assertTrue(checkNotNull(plan(row)).alternatives.isEmpty())
+            extra.put("publishedAt", "2026-12-21T12:01:00Z")
+            assertEquals(publisher, checkNotNull(plan(withReports(extra))).alternatives.single().source)
+            val hidden = "feed-" + url.keyDigest().take(24)
+            val checked = PublisherArticle.from(row, directory, Instant.parse("2026-12-22T12:30:00Z"), setOf(hidden))
+            assertTrue(checkNotNull(checked).alternatives.isEmpty())
+            for (bad in listOf(url + "?a=1", url + "#section", url.replace("www.", "other."), url + "/",
+                url.replace("https://", "http://"), url.replace("match-report", "odds-report")
+                    .replace("playoffs", "bets").replace("results", "fantasy"))) {
+                extra.put("url", bad)
+                assertTrue(bad, checkNotNull(plan(row)).alternatives.isEmpty())
+            }
+        }
+        val news = alternate().put("publishedAt", "2026-12-21T01:00:00Z")
+        assertTrue(checkNotNull(plan(sample(bbc, "BBC Sport")
+            .put("readingSources", JSONArray().put(news)))).alternatives.isEmpty())
+    }
+
+    @Test fun onlyVerifiedSportsLinksCanUseTheGuardianAsAnAlternate() {
+        val good = "https://www.theguardian.com/sport/2026/dec/21/example-report"
+        val extra = alternate().put("source", "The Guardian").put("url", good)
+        assertTrue(checkNotNull(plan(sample().put("related", JSONArray().put(extra)))).alternatives.isEmpty())
+        val primary = checkNotNull(plan(withReports(extra)))
+        assertEquals(good, primary.alternatives.single().url.toString())
+        for (bad in listOf(good.replace("sport", "news"), good.replace("dec", "abc"),
+            good.replace("/21/", "/32/"), good.replace("2026", "202"), good + ".html")) {
+            assertTrue(checkNotNull(plan(withReports(extra.put("url", bad)))).alternatives.isEmpty())
+        }
+    }
+
     @Test fun readingSourcesRequireCollectorMetadataAndSeparatePublishers() {
         val row = sample().put("related", JSONArray().put(alternate()))
             .put("imageSourceURL", alternate().getString("url"))

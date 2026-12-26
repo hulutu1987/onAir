@@ -870,6 +870,7 @@ class NewsVM(private val app:Application):AndroidViewModel(app) {
             val edit=prefs.edit().remove("saved-"+key.keyDigest()).remove(hiddenKey).remove(localDismissalsKey)
             for(field in readerSettings+listOf("topics","push","liveTopics")) edit.remove(scoped(field))
             edit.apply()
+            app.highlights(key).edit().clear().apply()
             clearEditorialDraft(app,key)
             clearCache()
         }

@@ -2,7 +2,7 @@
 // Its only inputs are the allowlisted publisher feeds. It cannot review UGC.
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import { sources } from '../feeds/sources.mjs'
+import { sources, readingArticle } from '../feeds/sources.mjs'
 import { detectPlatform, publisherLink } from '../feeds/social.mjs'
 
 const young=/\b(?:child(?:ren)?|underage|juveniles?|kids?|school\w*|infants?|toddlers?|bab(?:y|ies)|minors?|girls?|boys?|teens?|youngsters?|teenagers?|students?|youths?|newborns?|pupils?|kindergarten|criancas?|meninos?|meninas?|adolescentes?|menores?|bebes?|estudantes?|escola\w*|infantil)\b|\b(?:[0-9]|1[0-7])\s*(?:(?:years?|yrs?)\s*old|y\s*o|anos)\b|(?<!\d)(?:\d|1[0-7])(?:歲|岁)|儿童|兒童|幼儿|幼兒|未成年|婴儿|嬰兒|孩子|宝宝|寶寶|小孩|小朋友|女童|男童|幼童|学童|學童|少年|学生|學生|女孩|男孩|校园|校園|中小学|中小學|幼稚園|幼稚园|孩童|娃娃/
@@ -91,7 +91,8 @@ export function sourceOf(entry) {
     return 'unverified'
   }
   return sources.some(p=>p.source===entry.source && (p.platform??null)===(entry.platform??null) &&
-      (url.hostname===p.host || url.hostname.endsWith('.'+p.host))) ? 'matched' : 'unverified'
+      (p.scope==='reading' ? readingArticle(p.source,entry.url) :
+        url.hostname===p.host || url.hostname.endsWith('.'+p.host))) ? 'matched' : 'unverified'
 }
 function passages(text) {
   // Overlap adjacent windows so a boundary cannot hide a phrase.

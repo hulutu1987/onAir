@@ -53,8 +53,22 @@ const feeds = [
   ['Anime News Network', 'https://www.animenewsnetwork.com/news/rss.xml?ann-edition=us', 'animenewsnetwork.com', '动漫', '全球', 'topic'],
   ['Anime Corner', 'https://animecorner.me/feed/', 'animecorner.me', '动漫', '全球', 'topic'],
   ['Crunchyroll News', 'https://cr-news-api-service.prd.crunchyrollsvc.com/v1/en-US/rss', 'crunchyroll.com', '动漫', '全球', 'topic'],
-  ['AnimeTV', 'https://animetv-jp.net/feed/', 'animetv-jp.net', '动漫', '全球', 'topic']
+  ['AnimeTV', 'https://animetv-jp.net/feed/', 'animetv-jp.net', '动漫', '全球', 'topic'],
+  // Only for links to independent reporting. These do not enter the rankings or wire.
+  ['The Independent', 'https://www.independent.co.uk/sport/rss', 'independent.co.uk', '体育', '全球', 'reading'],
+  ['ESPN', 'https://www.espn.com/espn/rss/news', 'espn.com', '体育', '全球', 'reading'],
+  ['The Guardian', 'https://www.theguardian.com/uk/sport/rss', 'theguardian.com', '体育', '全球', 'reading']
 ]
+
+// The Guardian's verified social account is a separate input. An RSS link
+// must point directly at a dated sports article, not an arbitrary post.
+export function readingArticle(source,url) {
+  if(typeof url!=='string'||url.length>2500||/\b(?:betting|bets?|sportsbook|fantasy|odds|live-updates|sponsored|advertorial)\b/i.test(url))return false
+  if(source==='The Independent')return /^https:\/\/www\.independent\.co\.uk\/sport\/(?:[a-z0-9-]+\/)*[a-z0-9-]+-b\d{6,10}\.html$/.test(url)
+  if(source==='ESPN')return /^https:\/\/www\.espn\.com\/[a-z-]+\/story\/_\/id\/\d{6,12}\/[a-z0-9-]+$/.test(url)
+  if(source==='The Guardian')return /^https:\/\/www\.theguardian\.com\/(?:football|sport)\/20\d\d\/(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\/(?:0[1-9]|[12]\d|3[01])\/[a-z0-9-]+$/.test(url)
+  return false
+}
 
 export const sources = feeds.map(([source, feed, host, topic, region, scope, platform]) => ({
   source, feed, host, topic, region, scope, platform,

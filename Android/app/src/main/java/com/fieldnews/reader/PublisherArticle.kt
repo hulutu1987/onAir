@@ -65,7 +65,8 @@ private fun secureArticleURL(value: String): HttpUrl? {
 internal data class PublisherArticle(
     val url: HttpUrl, val source: String, val hosts: Set<String>, val title: String,
     val publishedAt: String, val supplied: ArticleText? = null,
-    val alternatives: List<PublisherArticle> = emptyList(), val requireFull: Boolean = false
+    val alternatives: List<PublisherArticle> = emptyList(), val requireFull: Boolean = false,
+    private val exactReport: Boolean = false
 ) {
     // BBC Sport publishes an international address for the same report.
     // Both the regional redirect and the network retry must preserve the path and query.
@@ -76,7 +77,8 @@ internal data class PublisherArticle(
 
     fun approved(value: String): HttpUrl? = secureArticleURL(value)?.takeIf { link ->
         val international = link.host == "www.bbc.com" && value == internationalURL?.toString()
-        (international || hosts.any { link.host == it || link.host.endsWith(".$it") }) &&
+        (!exactReport || value == url.toString()) &&
+            (international || hosts.any { link.host == it || link.host.endsWith(".$it") }) &&
             !encodedSeparator.containsMatchIn(value) &&
             link.pathSegments.none { part ->
                 part.lowercase() in nonArticlePaths || part.any { it.isISOControl() || it in "?#\\/" }
@@ -95,6 +97,14 @@ internal data class PublisherArticle(
             "comment", "comments", "community", "post", "posts", "social", "login", "signin", "account",
             "redirect", "proxy", "share", "api", "feed", "go", "out")
         private val actors = mapOf("Reuters" to "reuters.com", "AP" to "apnews.com", "The Guardian" to "theguardian.com")
+        // These feeds supply only collector-matched sports reports. Keep each
+        // accepted URL fixed during the request, including across HTTP redirects.
+        private val sportReports = mapOf(
+            "The Guardian" to Regex("""https://www\.theguardian\.com/(?:football|sport)/20[0-9]{2}/(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/(?:0[1-9]|[12][0-9]|3[01])/[a-z0-9-]+"""),
+            "The Independent" to Regex("""https://www\.independent\.co\.uk/sport/(?:[a-z0-9-]+/)*[a-z0-9-]+-b[0-9]{6,10}\.html"""),
+            "ESPN" to Regex("""https://www\.espn\.com/[a-z-]+/story/_/id/[0-9]{6,12}/[a-z0-9-]+""")
+        )
+        private val excludedSport = Regex("""\b(?:betting|bets?|sportsbook|fantasy|odds|live-updates|sponsored|advertorial)\b""", RegexOption.IGNORE_CASE)
         // Canonicalize two known, same-publisher RSS redirects only. The
         // source ID remains tied to the raw URL, and /feed/ stays blocked.
         private val unStory = Regex("""https://news\.un\.org/(?:feed/view/)?(?:en|zh)/story/[0-9]{4}/(?:0[1-9]|1[0-2])/[1-9][0-9]{3,11}""")
@@ -140,11 +150,15 @@ internal data class PublisherArticle(
                 val original = ref.opt("url") as? String ?: return@mapNotNull null
                 val link = publisherURL(source, original)
                 val hosts = hosts(directory, source) ?: return@mapNotNull null
-                if (source in actors || hosts.any { it in used } || title.trim().length < 5 || title.length > 180 ||
+                val sport = sportReports[source]
+                if (sport != null && (link.length > 2500 || !sport.matches(link) ||
+                    excludedSport.containsMatchIn(link))) return@mapNotNull null
+                val maxHours = if (sport != null && story.str("source") == "BBC Sport") 24L else 12L
+                if ((source in actors && sport == null) || hosts.any { it in used } || title.trim().length < 5 || title.length > 180 ||
                     title.any { it.isISOControl() || it in "<>" } || forbidden.containsMatchIn(title) ||
-                    date > now || Duration.between(published, date).abs() > Duration.ofHours(12)) return@mapNotNull null
+                    date > now || Duration.between(published, date).abs() > Duration.ofHours(maxHours)) return@mapNotNull null
                 val report = PublisherArticle(secureArticleURL(link) ?: return@mapNotNull null,
-                    source, hosts, title, publishedAt, requireFull = true)
+                    source, hosts, title, publishedAt, requireFull = true, exactReport = sport != null)
                 if (report.approved(link) == null || link.length > 2500 || report.url.toString() != link ||
                     report.url.fragment != null || report.url.encodedPath.length < 3 || "//" in report.url.encodedPath ||
                     hosts.none { report.url.host == it || report.url.host == "www.$it" }) return@mapNotNull null
@@ -168,7 +182,7 @@ internal data class PublisherArticle(
                     "author", "forwardedBy", "submittedBy").any { !story.isNull(it) }) return null
             val hosts = hosts(directory, source) ?: return null
             val link = when (story.str("platform")) {
-                "" -> if (source !in actors) publisherURL(source, url) else return null
+                "" -> if (source !in actors && source !in sportReports) publisherURL(source, url) else return null
                 "Sina" -> if (source == "Sina News") url else return null
                 "Bluesky" -> {
                     val actor = actors[source] ?: return null

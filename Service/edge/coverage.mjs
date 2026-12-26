@@ -1,5 +1,6 @@
+import {Buffer} from 'node:buffer'
 import {createHash} from 'node:crypto'
-import {sameEventReports} from './event-match.mjs'
+import {readingReports} from './event-match.mjs'
 import {screenPublisherText} from '../safety/portable.mjs'
 import {primaryPage,reference,validReadingSources} from '../feeds/reading.mjs'
 import {validText} from '../feeds/text.mjs'
@@ -8,7 +9,23 @@ import {permittedPhoto} from './photos.mjs'
 
 const minute=60000
 const key=page=>createHash('sha256').update(JSON.stringify([2,page.source,page.url,page.title])).digest('hex')
-const digest=row=>JSON.stringify([row.source,row.url,row.title,row.publishedAt])
+const digest=row=>JSON.stringify([row.source,row.url,row.title,row.publishedAt,row.summary])
+// Only the four public reference fields survive a fast RSS rotation. The
+// digest binds them to one edition of a story and cannot hold a user draft.
+const routeKey=row=>createHash('sha256').update(digest(row)).digest('hex')
+export function retainedRoutes(stories){
+  const routes={}
+  let remaining=96000
+  for(const story of stories){
+    if(!Array.isArray(story.readingSources)||!story.readingSources.length||!primaryPage(story))continue
+    const refs=story.readingSources.slice(0,2).map(reference)
+    const bytes=Buffer.byteLength(JSON.stringify(refs))+70
+    if(bytes>remaining)continue
+    remaining-=bytes
+    routes[routeKey(story)]=refs
+  }
+  return routes
+}
 const lead=row=>row.ranking?.home||row.englishRank
 const direct=row=>!row.platform||row.platform==='Sina'
 
@@ -90,10 +107,14 @@ export async function planReading({stories,candidates,bulletins=[],previous,chec
     const licensed=!!(fresh?.fullText&&fresh.title===row.title&&fresh.source===row.source&&
       fresh.url===row.url&&validText(fresh.fullText,row))
     const alt=[]
-    const found=sameEventReports(row,pool).map(reference)
+    const found=readingReports(row,pool).map(reference)
     // A confirmed report can leave a rolling RSS feed during the hold.
     // A new version or an explicit rejection always overrides the old one.
-    for(const ref of row.readingSources??[])if(!seenURLs.has(ref.url))found.push(ref)
+    const last=previous?.routes?.[routeKey(row)]
+    const allowed=Array.isArray(last)?last.slice(0,2):[]
+    for(const ref of [...row.readingSources??[],...allowed]){
+      if(ref&&now-Date.parse(ref.publishedAt)<1440*minute&&!seenURLs.has(ref.url))found.push(ref)
+    }
     for(const item of found) {
       if(alt.some(p=>p.source===item.source)||!validReadingSources({...row,readingSources:[item]},now))continue
       alt.push(item)
